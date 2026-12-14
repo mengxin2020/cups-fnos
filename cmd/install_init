@@ -1,0 +1,28 @@
+#!/bin/bash
+# 安装前：准备数据目录、清理残留进程、写入初始进度
+# 注意：部分 fnOS 版本在执行 install_init 时尚未创建应用数据目录。
+# 这里必须完全静默地处理写文件失败，避免 stderr 被应用中心判定为安装失败。
+set -u
+VAR="${TRIM_PKGVAR:-/var/apps/cups-print/var}"
+ETC="${TRIM_PKGETC:-/var/apps/cups-print/etc}"
+LOGFILE="${TRIM_TEMP_LOGFILE:-}"
+
+mkdir -p "$VAR/logs" "$VAR/uploads" "$ETC" 2>/dev/null || true
+pkill -f "cups-print progress" 2>/dev/null || true
+
+TS="$(date '+%Y-%m-%dT%H:%M:%S%:z')"
+PROGRESS='{"percent":2,"stage":"准备安装","message":"正在准备安装环境…","updatedAt":"'"$TS"'","done":false,"lines":["初始化数据目录完成"]}'
+
+if printf '%s\n' "$PROGRESS" 2>/dev/null > "$VAR/install-progress.json"; then
+  printf '[%s] install_init 完成\n' "$TS" 2>/dev/null >> "$VAR/logs/install.log" || true
+else
+  TMPBASE="${TRIM_PKGTMP:-/tmp}"
+  if [ ! -d "$TMPBASE" ]; then TMPBASE=/tmp; fi
+  printf '%s\n' "$PROGRESS" 2>/dev/null > "$TMPBASE/cups-print-install-progress.json" || true
+  printf '[%s] install_init 完成（数据目录尚未就绪）\n' "$TS" 2>/dev/null >> "$TMPBASE/cups-print-install-init.log" || true
+fi
+
+if [ -n "$LOGFILE" ]; then
+  printf '%s\n' "准备安装 CUPS 打印中心…" 2>/dev/null > "$LOGFILE" || true
+fi
+exit 0

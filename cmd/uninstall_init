@@ -1,0 +1,17 @@
+#!/bin/bash
+# 卸载前：停止打印中心与临时进度服务
+set -u
+APP="${TRIM_APPDEST:-/var/apps/cups-print/target}"
+VAR="${TRIM_PKGVAR:-/var/apps/cups-print/var}"
+CMD_DIR="$(dirname "$APP")/cmd"
+
+mkdir -p "$VAR/logs" 2>/dev/null || true
+echo "[$(date '+%Y-%m-%d %H:%M:%S')] 开始卸载" >> "$VAR/logs/uninstall.log"
+
+if [ -x "$CMD_DIR/main" ]; then
+  "$CMD_DIR/main" stop >> "$VAR/logs/uninstall.log" 2>&1 || true
+fi
+pkill -f "cups-print progress" 2>/dev/null || true
+pkill -f "$APP/bin/cups-print" 2>/dev/null || true
+rm -f "$VAR/app.pid" "$VAR/progress.pid"
+exit 0

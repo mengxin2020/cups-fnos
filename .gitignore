@@ -1,0 +1,9 @@
+.build/
+dist/
+*.fpk
+.DS_Store
+src/cups-print
+src/*.exe
+app/bin/cups-print-x86
+app/bin/cups-print-arm
+.workbuddy/

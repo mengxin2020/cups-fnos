@@ -1,0 +1,19 @@
+#!/bin/bash
+# 升级后：保留原有数据目录权限并写回配置
+set -u
+VAR="${TRIM_PKGVAR:-/var/apps/cups-print/var}"
+ETC="${TRIM_PKGETC:-/var/apps/cups-print/etc}"
+USERNAME="${TRIM_USERNAME:-cupsprint}"
+PORT="${TRIM_SERVICE_PORT:-1180}"
+
+mkdir -p "$VAR/logs" "$VAR/uploads" "$ETC" 2>/dev/null || true
+chown -R "$USERNAME":"$USERNAME" "$VAR" "$ETC" 2>/dev/null || true
+if [ ! -f "$ETC/app.conf" ]; then
+  cat > "$ETC/app.conf" <<EOF
+VERSION=${TRIM_APPVER:-1.0.0}
+PORT=$PORT
+PACKAGES="cups cups-client cups-filters"
+UPGRADED=1
+EOF
+fi
+exit 0

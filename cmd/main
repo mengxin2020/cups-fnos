@@ -1,0 +1,86 @@
+#!/bin/bash
+# 应用启停与状态检查
+set -u
+APP="${TRIM_APPDEST:-/var/apps/cups-print/target}"
+VAR="${TRIM_PKGVAR:-/var/apps/cups-print/var}"
+PORT="${TRIM_SERVICE_PORT:-1180}"
+USERNAME="${TRIM_USERNAME:-cupsprint}"
+PID_FILE="$VAR/app.pid"
+LOG_FILE="$VAR/logs/app.log"
+BIN="$APP/bin/cups-print"
+LOGFILE="${TRIM_TEMP_LOGFILE:-}"
+
+mkdir -p "$VAR/logs" "$VAR/uploads" 2>/dev/null || true
+
+err_exit() {
+  if [ -n "$LOGFILE" ]; then printf '%s\n' "$1" > "$LOGFILE"; fi
+  exit 1
+}
+
+is_running() {
+  if [ ! -f "$PID_FILE" ]; then return 1; fi
+  local pid
+  pid=$(cat "$PID_FILE" 2>/dev/null | tr -d '[:space:]')
+  [ -n "$pid" ] || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  # 确认端口确实在监听，避免陈旧 PID 误判
+  if command -v ss >/dev/null 2>&1; then
+    ss -ltn 2>/dev/null | grep -q ":$PORT " || return 1
+  fi
+  return 0
+}
+
+ensure_cups() {
+  if command -v lpstat >/dev/null 2>&1 && lpstat -r >/dev/null 2>&1; then return 0; fi
+  if command -v systemctl >/dev/null 2>&1; then systemctl start cups >/dev/null 2>&1 || true
+  elif [ -x /etc/init.d/cups ]; then /etc/init.d/cups start >/dev/null 2>&1 || true; fi
+  command -v lpstat >/dev/null 2>&1 && lpstat -r >/dev/null 2>&1
+}
+
+case "${1:-}" in
+  start)
+    if is_running; then exit 0; fi
+    ensure_cups || err_exit "启动失败：CUPS 服务不可用，请检查是否已安装或重新启动应用。"
+    if [ ! -x "$BIN" ]; then err_exit "启动失败：未找到应用主程序。"; fi
+    if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | grep -q ":$PORT "; then
+      err_exit "启动失败：端口 $PORT 已被占用，请释放端口后重试。"
+    fi
+    touch "$LOG_FILE" 2>/dev/null || true
+    chown -R "$USERNAME":"$USERNAME" "$VAR" 2>/dev/null || true
+    if command -v runuser >/dev/null 2>&1; then
+      nohup runuser -u "$USERNAME" -- "$BIN" -mode serve -addr "0.0.0.0:$PORT" -var "$VAR" >> "$LOG_FILE" 2>&1 &
+    else
+      nohup su -s /bin/sh "$USERNAME" -c "exec '$BIN' -mode serve -addr '0.0.0.0:$PORT' -var '$VAR'" >> "$LOG_FILE" 2>&1 &
+    fi
+    echo $! > "$PID_FILE"
+    for i in $(seq 1 30); do
+      is_running && exit 0
+      sleep 1
+    done
+    failed_pid=$(cat "$PID_FILE" 2>/dev/null | tr -d '[:space:]')
+    if [ -n "$failed_pid" ]; then kill "$failed_pid" 2>/dev/null || true; fi
+    rm -f "$PID_FILE"
+    err_exit "启动失败：服务在 30 秒内未就绪，请查看 $LOG_FILE。"
+    ;;
+  stop)
+    if [ -f "$PID_FILE" ]; then
+      pid=$(cat "$PID_FILE" 2>/dev/null | tr -d '[:space:]')
+      if [ -n "$pid" ]; then
+        kill "$pid" 2>/dev/null || true
+        for i in $(seq 1 15); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+        kill -9 "$pid" 2>/dev/null || true
+      fi
+      rm -f "$PID_FILE"
+    fi
+    pkill -f "$BIN -mode serve" 2>/dev/null || true
+    exit 0
+    ;;
+  status)
+    is_running && exit 0
+    rm -f "$PID_FILE"
+    exit 3
+    ;;
+  *)
+    exit 1
+    ;;
+esac

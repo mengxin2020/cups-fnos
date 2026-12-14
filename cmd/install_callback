@@ -1,0 +1,186 @@
+#!/bin/bash
+# 安装后：apt 安装 CUPS（带进度）→ 等待 CUPS 就绪 → 完成打印中心安装
+set -u
+
+APP="${TRIM_APPDEST:-/var/apps/cups-print/target}"
+VAR="${TRIM_PKGVAR:-/var/apps/cups-print/var}"
+ETC="${TRIM_PKGETC:-/var/apps/cups-print/etc}"
+USERNAME="${TRIM_USERNAME:-cupsprint}"
+PORT="${TRIM_SERVICE_PORT:-1180}"
+LOGFILE="${TRIM_TEMP_LOGFILE:-}"
+
+mkdir -p "$VAR/logs" "$VAR/uploads" "$ETC" 2>/dev/null || true
+LOGDIR="$VAR/logs"
+if [ ! -d "$LOGDIR" ] || [ ! -w "$LOGDIR" ]; then
+  LOGDIR="${TRIM_PKGTMP:-/tmp}/cups-print-logs"
+  mkdir -p "$LOGDIR" 2>/dev/null || true
+  [ -d "$LOGDIR" ] || LOGDIR=/tmp
+fi
+INST_LOG="$LOGDIR/install.log"
+APT_LOG="$LOGDIR/apt.log"
+: > "$INST_LOG" 2>/dev/null || true
+: > "$APT_LOG" 2>/dev/null || true
+
+PROG="$VAR/install-progress.json"
+if [ ! -d "$VAR" ] || [ ! -w "$VAR" ]; then
+  PROG="${TRIM_PKGTMP:-/tmp}/cups-print-install-progress.json"
+fi
+
+json_escape() {
+  # 去掉 apt 输出中的 CR，避免生成含裸控制字符的非法 JSON
+  printf '%s' "$1" | tr -d '\r' | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e $'s/\t/\\t/g' | tr '\n' ' '
+}
+
+run_with_timeout() {
+  if command -v timeout >/dev/null 2>&1; then
+    timeout 900 "$@"
+  else
+    "$@"
+  fi
+}
+
+write_progress() {
+  local pct="$1" stage="$2" msg="$3" done="${4:-false}" err="${5:-}"
+  local ts tmp first
+  ts="$(date '+%Y-%m-%dT%H:%M:%S%:z')"
+  tmp="$PROG.tmp"
+  {
+    printf '{"percent":%s,"stage":"%s","message":"%s","updatedAt":"%s","done":%s' \
+      "$pct" "$(json_escape "$stage")" "$(json_escape "$msg")" "$ts" "$done"
+    if [ -n "$err" ]; then printf ',"error":"%s"' "$(json_escape "$err")"; fi
+    printf ',"lines":['
+    first=1
+    if [ -f "$APT_LOG" ]; then
+      while IFS= read -r line; do
+        if [ "$first" -eq 1 ]; then printf '"%s"' "$(json_escape "$line")"; else printf ',"%s"' "$(json_escape "$line")"; fi
+        first=0
+      done < <(tail -n 60 "$APT_LOG" | grep -v -E '^(pmstatus|dlstatus):' | tail -n 20)
+    fi
+    printf ']}'
+  } > "$tmp" && mv -f "$tmp" "$PROG"
+  echo "[$ts] ${pct}% ${stage}: ${msg}" >> "$INST_LOG"
+  if [ -n "$LOGFILE" ]; then printf '%s\n' "$msg" > "$LOGFILE"; fi
+}
+
+error_exit() {
+  local msg="$1" detail=""
+  if [ -s "$APT_LOG" ]; then
+    detail=$(tail -n 12 "$APT_LOG" | tr '\n' ' ' | cut -c1-300)
+    [ -n "$detail" ] && msg="$msg 详情：$detail"
+  fi
+  printf '%s\n' "$msg" >&2
+  write_progress 0 "安装失败" "$msg" false "$msg"
+  exit 1
+}
+
+stop_progress_server() {
+  if [ -f "$VAR/progress.pid" ]; then
+    kill "$(cat "$VAR/progress.pid")" 2>/dev/null || true
+    rm -f "$VAR/progress.pid"
+  fi
+}
+
+# 1) 启动临时进度页面（端口 1181），供安装期间查看 apt 输出
+if [ -x "$APP/bin/cups-print" ]; then
+  nohup "$APP/bin/cups-print" -mode progress -addr ":1181" -var "$VAR" >> "$INST_LOG" 2>&1 &
+  echo $! > "$VAR/progress.pid"
+  write_progress 4 "准备安装" "临时进度页面已启动（端口 1181），开始安装 CUPS…"
+else
+  write_progress 4 "准备安装" "未找到内置程序，开始安装 CUPS…"
+fi
+
+BASE_PACKAGES="cups cups-client cups-filters sudo"
+EXTRA="${wizard_extra_packages:-}"
+PACKAGES="$BASE_PACKAGES"
+if [ -n "$EXTRA" ]; then
+  # 仅允许包名字符，避免注入
+  CLEAN=$(printf '%s' "$EXTRA" | tr -cd 'A-Za-z0-9._+ -')
+  if [ -n "$CLEAN" ]; then PACKAGES="$PACKAGES $CLEAN"; fi
+fi
+
+# 2) 刷新 apt 软件源
+write_progress 8 "更新软件源" "正在刷新 apt 软件源，请稍候…"
+DEBIAN_FRONTEND=noninteractive run_with_timeout apt-get update -o Acquire::Retries=2 >> "$APT_LOG" 2>&1
+if [ $? -ne 0 ]; then
+  stop_progress_server
+  error_exit "apt 软件源刷新失败，请检查 NAS 网络连接或软件源配置。"
+fi
+
+# 3) 通过 apt 安装 CUPS 与精简打印组件，并解析 apt 状态输出为百分比
+write_progress 15 "安装 CUPS" "正在通过 apt 安装 CUPS 与基础打印组件…"
+DEBIAN_FRONTEND=noninteractive run_with_timeout apt-get install -y \
+  -o Dpkg::Options::="--force-confdef" \
+  -o Dpkg::Options::="--force-confold" \
+  -o APT::Status-Fd=1 \
+  $PACKAGES 2>&1 | tee -a "$APT_LOG" | while IFS= read -r line; do
+    case "$line" in
+      pmstatus:*|dlstatus:*)
+        pkg=$(printf '%s' "$line" | cut -d: -f2)
+        pct=$(printf '%s' "$line" | cut -d: -f3)
+        case "$pct" in
+          ''|*[!0-9]*) ;;
+          *) calc=$((15 + pct * 65 / 100))
+             write_progress "$calc" "安装 CUPS" "正在处理 ${pkg}（${pct}%）…" ;;
+        esac
+        ;;
+      Setting\ up*|Unpacking*|Get:*)
+        echo "$line" >> "$INST_LOG"
+        ;;
+    esac
+  done
+APT_RC=${PIPESTATUS[0]}
+if [ "$APT_RC" -ne 0 ]; then
+  stop_progress_server
+  error_exit "apt 安装 CUPS 失败（退出码 ${APT_RC}），请查看应用日志中的 apt 输出。"
+fi
+
+# 4) 关键约束：CUPS 安装完成后才继续安装应用
+write_progress 82 "启动 CUPS" "CUPS 已安装，正在等待服务就绪…"
+CUPS_OK=0
+for i in $(seq 1 60); do
+  if command -v lpstat >/dev/null 2>&1 && lpstat -r >/dev/null 2>&1; then
+    CUPS_OK=1
+    break
+  fi
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl start cups >/dev/null 2>&1 || true
+  elif [ -x /etc/init.d/cups ]; then
+    /etc/init.d/cups start >/dev/null 2>&1 || true
+  fi
+  sleep 2
+done
+if [ "$CUPS_OK" -ne 1 ]; then
+  stop_progress_server
+  error_exit "CUPS 已安装但 120 秒内未就绪，请检查系统服务状态后重试。"
+fi
+
+# 5) 赋予应用用户 CUPS 管理组权限（生命周期脚本以 root 执行）
+if command -v usermod >/dev/null 2>&1; then
+  usermod -aG lpadmin "$USERNAME" >/dev/null 2>&1 || true
+  usermod -aG lp "$USERNAME" >/dev/null 2>&1 || true
+fi
+
+# 授权应用用户仅通过受限助手安装白名单驱动
+if [ -x "$APP/bin/driver-helper" ]; then
+  SUDOERS="/etc/sudoers.d/cups-print"
+  printf '%s ALL=(root) NOPASSWD: %s\n' "$USERNAME" "$APP/bin/driver-helper" > "$SUDOERS" 2>/dev/null || true
+  chmod 440 "$SUDOERS" 2>/dev/null || true
+  if command -v visudo >/dev/null 2>&1 && ! visudo -cf "$SUDOERS" >/dev/null 2>&1; then
+    rm -f "$SUDOERS"
+    echo "警告：sudoers 校验失败，驱动安装将不可用" >> "$INST_LOG"
+  fi
+fi
+
+# 6) 写入应用配置并标记安装完成
+cat > "$ETC/app.conf" <<EOF
+VERSION=${TRIM_APPVER:-1.0.1}
+PORT=$PORT
+PACKAGES="$PACKAGES"
+INSTALL_TIME="$(date '+%Y-%m-%d %H:%M:%S')"
+CUPS_READY=1
+EOF
+chown -R "$USERNAME":"$USERNAME" "$VAR" "$ETC" 2>/dev/null || true
+
+write_progress 100 "安装完成" "CUPS 与打印中心均已就绪。" true
+stop_progress_server
+exit 0

@@ -1,0 +1,52 @@
+#!/bin/bash
+# 受限的驱动安装助手：供应用用户通过 sudo 调用
+#   package <apt包名>  安装白名单内的 apt 驱动
+#   ppd     <文件路径> 安装 PPD / PPD.GZ 到 CUPS 驱动目录
+#   deb     <文件路径> 安装本地 deb 驱动包
+set -u
+action="${1:-}"
+arg="${2:-}"
+
+case "$action" in
+  package)
+    case "$arg" in
+      printer-driver-hpijs|printer-driver-escpr|printer-driver-escpr2|printer-driver-gutenprint|printer-driver-foo2zjs|printer-driver-brlaser|printer-driver-splix|printer-driver-pnm2ppa|printer-driver-cups-pdf|hplip|openprinting-ppds|foomatic-db-compressed-ppds|printer-driver-all)
+        ;;
+      *)
+        echo "不支持的驱动包: $arg" >&2
+        exit 2
+        ;;
+    esac
+    export DEBIAN_FRONTEND=noninteractive
+    exec apt-get install -y \
+      -o Dpkg::Options::="--force-confdef" \
+      -o Dpkg::Options::="--force-confold" \
+      -o APT::Status-Fd=1 \
+      "$arg"
+    ;;
+  ppd)
+    if [ ! -f "$arg" ]; then echo "文件不存在: $arg" >&2; exit 2; fi
+    base="$(basename "$arg")"
+    case "$base" in
+      *.ppd|*.ppd.gz|*.PPD|*.PPD.GZ) ;;
+      *) echo "仅支持 .ppd 或 .ppd.gz 文件" >&2; exit 2 ;;
+    esac
+    mkdir -p /usr/share/cups/model/custom
+    install -m 644 "$arg" "/usr/share/cups/model/custom/$base"
+    if command -v systemctl >/dev/null 2>&1; then systemctl reload cups >/dev/null 2>&1 || true; fi
+    echo "PPD 已安装: $base"
+    ;;
+  deb)
+    if [ ! -f "$arg" ]; then echo "文件不存在: $arg" >&2; exit 2; fi
+    case "$arg" in
+      *.deb) ;;
+      *) echo "仅支持 .deb 文件" >&2; exit 2 ;;
+    esac
+    export DEBIAN_FRONTEND=noninteractive
+    dpkg -i "$arg"
+    ;;
+  *)
+    echo "未知操作: $action" >&2
+    exit 2
+    ;;
+esac

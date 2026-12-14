@@ -1,0 +1,24 @@
+[
+  {
+    "stepTitle": "卸载选项",
+    "items": [
+      {
+        "type": "switch",
+        "field": "wizard_purge_cups",
+        "label": "同时卸载 CUPS 及打印组件",
+        "initValue": "true",
+        "helpText": "默认开启。若 NAS 上其他应用也依赖 CUPS，请关闭此项。"
+      },
+      {
+        "type": "switch",
+        "field": "wizard_keep_data",
+        "label": "保留打印记录与上传文件",
+        "initValue": "false"
+      },
+      {
+        "type": "tips",
+        "helpText": "卸载会停止打印中心服务。选择卸载 CUPS 时会执行 apt purge 与 autoremove，系统将不再提供 CUPS 打印服务。"
+      }
+    ]
+  }
+]

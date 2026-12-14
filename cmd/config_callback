@@ -1,0 +1,8 @@
+#!/bin/bash
+# 配置变更后：保持目录权限即可
+set -u
+VAR="${TRIM_PKGVAR:-/var/apps/cups-print/var}"
+ETC="${TRIM_PKGETC:-/var/apps/cups-print/etc}"
+USERNAME="${TRIM_USERNAME:-cupsprint}"
+chown -R "$USERNAME":"$USERNAME" "$VAR" "$ETC" 2>/dev/null || true
+exit 0

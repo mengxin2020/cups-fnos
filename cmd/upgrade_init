@@ -1,0 +1,8 @@
+#!/bin/bash
+# 升级前：停止旧服务
+set -u
+APP="${TRIM_APPDEST:-/var/apps/cups-print/target}"
+CMD_DIR="$(dirname "$APP")/cmd"
+if [ -x "$CMD_DIR/main" ]; then "$CMD_DIR/main" stop >/dev/null 2>&1 || true; fi
+pkill -f "cups-print progress" 2>/dev/null || true
+exit 0
