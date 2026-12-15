@@ -44,6 +44,13 @@ case "$action" in
     esac
     export DEBIAN_FRONTEND=noninteractive
     dpkg -i "$arg"
+    rc=$?
+    # deb 包常缺声明依赖（如华为驱动依赖 libcupsimage2），自动补齐
+    apt-get -f install -y \
+      -o Dpkg::Options::="--force-confdef" \
+      -o Dpkg::Options::="--force-confold" \
+      || true
+    exit $rc
     ;;
   *)
     echo "未知操作: $action" >&2
