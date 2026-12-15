@@ -1,5 +1,5 @@
 appname=cups-print
-version=1.0.1
+version=1.0.2
 display_name=CUPS 打印中心
 desc=飞牛 fnOS 原生打印应用。安装时通过 apt 自动部署 CUPS 与基础打印组件，无需 Docker、无需登录账号、无 API 密钥。支持 PDF/图片/Office 上传打印、打印机管理、按需 apt 安装常用驱动、任务队列与实时安装进度；卸载时一并清除 CUPS。
 source=thirdparty
@@ -16,4 +16,4 @@ desktop_uidir=ui
 desktop_applaunchname=cups-print.main
 install_type=
 disable_authorization_path=true
-changelog=1.0.1：初始发布：fnOS 原生 CUPS 打印中心，支持上传打印、打印机管理、驱动安装、任务队列与局域网打印机发现。
+changelog=1.0.2：清空打印记录时同步清理上传文件；每日自动清理 7 天前的上传文件；记录卡片新增清空入口。

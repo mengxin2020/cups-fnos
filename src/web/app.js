@@ -349,6 +349,14 @@
     catch (e) { toast(e.message, true); }
   });
   $('#refreshPrintRecent').addEventListener('click', loadPrintRecent);
+  $('#clearPrintRecent').addEventListener('click', async () => {
+    if (!confirm('确定清空全部打印记录吗？对应的上传文件和预览文件也会一并删除。')) return;
+    try {
+      await api('/api/history', { method: 'DELETE' });
+      toast('已清空打印记录与上传文件');
+      loadPrintRecent();
+    } catch (e) { toast(e.message); }
+  });
   $('#refreshLogs').addEventListener('click', loadLogs);
 
   goto('dashboard');

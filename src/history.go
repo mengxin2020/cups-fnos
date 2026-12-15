@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -92,7 +93,41 @@ func (s *server) handleClearHistory(w http.ResponseWriter, r *http.Request) {
 	s.history = []printRecord{}
 	s.saveHistoryLocked()
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	removed := s.cleanUploads(0)
+	log.Printf("已清空打印记录，清理上传文件 %d 个", removed)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removedFiles": removed})
+}
+
+// cleanUploads 清理上传目录：maxAge<=0 删除全部文件（含 converted 子目录），
+// 否则仅删除修改时间早于 maxAge 的文件，返回删除数量。
+func (s *server) cleanUploads(maxAge time.Duration) int {
+	entries, err := os.ReadDir(s.cfg.uploadDir)
+	if err != nil {
+		return 0
+	}
+	cutoff := time.Now().Add(-maxAge)
+	removed := 0
+	for _, e := range entries {
+		path := filepath.Join(s.cfg.uploadDir, e.Name())
+		if e.IsDir() {
+			// converted 是 convertToPDF 的输出目录，一并清理
+			if e.Name() == "converted" {
+				removed++
+				_ = os.RemoveAll(path)
+			}
+			continue
+		}
+		if maxAge > 0 {
+			info, err := e.Info()
+			if err != nil || info.ModTime().After(cutoff) {
+				continue
+			}
+		}
+		if os.Remove(path) == nil {
+			removed++
+		}
+	}
+	return removed
 }
 
 type progress struct {

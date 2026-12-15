@@ -18,7 +18,7 @@ import (
 //go:embed web
 var webFS embed.FS
 
-const version = "1.0.1"
+const version = "1.0.2"
 
 type config struct {
 	addr      string
@@ -90,6 +90,16 @@ func main() {
 
 	s := &server{cfg: cfg}
 	s.loadHistory()
+
+	// 定期清理上传目录中超过 7 天的源文件与转换产物，避免磁盘无限增长
+	go func() {
+		s.cleanUploads(7 * 24 * time.Hour)
+		ticker := time.NewTicker(24 * time.Hour)
+		defer ticker.Stop()
+		for range ticker.C {
+			s.cleanUploads(7 * 24 * time.Hour)
+		}
+	}()
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/status", s.handleStatus)
