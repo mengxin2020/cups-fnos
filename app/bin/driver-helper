@@ -50,6 +50,13 @@ case "$action" in
       -o Dpkg::Options::="--force-confdef" \
       -o Dpkg::Options::="--force-confold" \
       || true
+    # dpkg 虽报错但依赖补齐后包已装好，视为安装成功
+    pkg="$(dpkg-deb -f "$arg" Package 2>/dev/null || true)"
+    if [ "$rc" -ne 0 ] && [ -n "$pkg" ] && \
+       dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "install ok installed"; then
+      rc=0
+      echo "依赖已自动补齐，驱动安装成功"
+    fi
     exit $rc
     ;;
   *)

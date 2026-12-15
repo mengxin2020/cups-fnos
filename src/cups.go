@@ -579,6 +579,15 @@ func cancelJob(id string) error {
 		return fmt.Errorf("任务编号不合法")
 	}
 	_, err := runCmd(15*time.Second, "cancel", id)
+	if err != nil {
+		msg := err.Error()
+		switch {
+		case strings.Contains(msg, "already completed"):
+			return fmt.Errorf("该任务已完成打印，无需取消")
+		case strings.Contains(msg, "No such job"), strings.Contains(msg, "Invalid destination"):
+			return fmt.Errorf("任务不存在或已从队列移除")
+		}
+	}
 	return err
 }
 
