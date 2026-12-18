@@ -9,6 +9,8 @@ CMD_DIR="$(dirname "$APP")/cmd"
 
 chown -R "$USERNAME":"$USERNAME" "$VAR" "$ETC" 2>/dev/null || true
 if [ -x "$CMD_DIR/main" ]; then
+  # 强制重启，确保注入最新的授权目录等环境变量（应用可能仍在运行）
+  "$CMD_DIR/main" stop >/dev/null 2>&1 || true
   "$CMD_DIR/main" start >/dev/null 2>&1 || true
 fi
 exit 0
