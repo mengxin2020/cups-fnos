@@ -3,6 +3,7 @@
 #   package <apt包名>  安装白名单内的 apt 驱动
 #   ppd     <文件路径> 安装 PPD / PPD.GZ 到 CUPS 驱动目录
 #   deb     <文件路径> 安装本地 deb 驱动包
+# 用户文件访问走 fnOS 应用设置「可访问文件」授权，本助手不提供文件读取能力。
 set -u
 action="${1:-}"
 arg="${2:-}"

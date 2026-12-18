@@ -15,5 +15,4 @@ ctl_stop=true
 desktop_uidir=ui
 desktop_applaunchname=cups-print.main
 install_type=
-disable_authorization_path=true
-changelog=1.0.3：打印页支持选择 NAS 文件直接打印；打印方向支持自动（按图片像素或 PDF 页面宽高）；修复 NAS 打印份数未归一化与概览页进度不加载。
+changelog=1.0.3：打印页支持选择 NAS 文件直接打印；打印方向支持自动（按图片像素或 PDF 页面宽高）；支持在应用设置「可访问文件」中授权文件夹；修复 NAS 打印份数未归一化与概览页进度不加载；升级时跳过 apt。

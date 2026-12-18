@@ -10,14 +10,24 @@ import (
 	"strings"
 )
 
-// nasRoots 返回允许浏览的 NAS 根目录，可用环境变量 NAS_BROWSE_ROOTS 覆盖（逗号分隔）
+// nasRoots 返回允许浏览的 NAS 根目录：
+// 优先使用 fnOS 注入的用户授权目录（TRIM_DATA_ACCESSIBLE_PATHS，冒号分隔），
+// 其次 NAS_BROWSE_ROOTS 环境变量（逗号分隔），最后回退 /vol1。
 func nasRoots() []string {
-	env := strings.TrimSpace(os.Getenv("NAS_BROWSE_ROOTS"))
 	roots := []string{}
-	if env != "" {
-		for _, r := range strings.Split(env, ",") {
+	if accessible := strings.TrimSpace(os.Getenv("TRIM_DATA_ACCESSIBLE_PATHS")); accessible != "" {
+		for _, r := range strings.Split(accessible, ":") {
 			if r = strings.TrimSpace(r); r != "" {
 				roots = append(roots, r)
+			}
+		}
+	}
+	if len(roots) == 0 {
+		if env := strings.TrimSpace(os.Getenv("NAS_BROWSE_ROOTS")); env != "" {
+			for _, r := range strings.Split(env, ",") {
+				if r = strings.TrimSpace(r); r != "" {
+					roots = append(roots, r)
+				}
 			}
 		}
 	}
@@ -62,7 +72,7 @@ func (s *server) handleNasList(w http.ResponseWriter, r *http.Request) {
 	}
 	entries, err := os.ReadDir(real)
 	if err != nil {
-		fail(w, http.StatusBadRequest, fmt.Errorf("无法读取目录: %v", err))
+		fail(w, http.StatusBadRequest, fmt.Errorf("无法读取目录，请在应用设置的「可访问文件」中授权文件夹后重试（%v）", err))
 		return
 	}
 	type nasEntry struct {
