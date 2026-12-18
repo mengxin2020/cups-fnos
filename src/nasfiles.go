@@ -18,7 +18,7 @@ func nasRoots() []string {
 	if accessible := strings.TrimSpace(os.Getenv("TRIM_DATA_ACCESSIBLE_PATHS")); accessible != "" {
 		for _, r := range strings.Split(accessible, ":") {
 			if r = strings.TrimSpace(r); r != "" {
-				roots = append(roots, r)
+				roots = append(roots, filepath.Clean(r))
 			}
 		}
 	}
@@ -26,7 +26,7 @@ func nasRoots() []string {
 		if env := strings.TrimSpace(os.Getenv("NAS_BROWSE_ROOTS")); env != "" {
 			for _, r := range strings.Split(env, ",") {
 				if r = strings.TrimSpace(r); r != "" {
-					roots = append(roots, r)
+					roots = append(roots, filepath.Clean(r))
 				}
 			}
 		}
@@ -142,7 +142,7 @@ func (s *server) handlePrintNAS(w http.ResponseWriter, r *http.Request) {
 	}
 	st, err := os.Stat(real)
 	if err != nil {
-		fail(w, http.StatusBadRequest, fmt.Errorf("无法读取文件: %v", err))
+		fail(w, http.StatusBadRequest, fmt.Errorf("无法读取文件，请确认已在应用设置「可访问文件」中授权（%v）", err))
 		return
 	}
 	if st.IsDir() {
@@ -169,7 +169,7 @@ func (s *server) handlePrintNAS(w http.ResponseWriter, r *http.Request) {
 	local := filepath.Join(s.cfg.uploadDir, stamp+ext)
 	src, err := os.Open(real)
 	if err != nil {
-		fail(w, http.StatusBadRequest, fmt.Errorf("无法读取文件: %v", err))
+		fail(w, http.StatusBadRequest, fmt.Errorf("无法读取文件，请确认已在应用设置「可访问文件」中授权（%v）", err))
 		return
 	}
 	dst, err := os.Create(local)

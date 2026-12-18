@@ -1,3 +1,7 @@
 #!/bin/bash
-# 配置变更前：无需要素
+# 配置变更前：停止应用进程，确保新的授权目录环境变量在重启后生效
+set -u
+APP="${TRIM_APPDEST:-/var/apps/cups-print/target}"
+CMD_DIR="$(dirname "$APP")/cmd"
+if [ -x "$CMD_DIR/main" ]; then "$CMD_DIR/main" stop >/dev/null 2>&1 || true; fi
 exit 0
