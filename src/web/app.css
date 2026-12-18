@@ -167,3 +167,14 @@ tr:hover td{background:#fafcff}
   .mini-progress{padding:12px}
   .steps{padding-left:18px}
 }
+
+/* NAS 文件选择弹窗 */
+.modal{position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;z-index:60}
+.modal.hidden{display:none}
+.modal-box{width:min(560px,92vw);max-height:74vh;display:flex;flex-direction:column;gap:10px;overflow:hidden}
+.nas-path{font-size:12px;color:var(--muted);word-break:break-all}
+.nas-list{overflow:auto;max-height:46vh;display:flex;flex-direction:column;gap:6px;min-height:120px}
+.nas-row{display:flex;align-items:center;gap:10px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fcfdff;text-align:left;cursor:pointer;font-size:13px;font-family:inherit;color:var(--ink);transition:.15s}
+.nas-row:hover{border-color:#818cf8;background:#f5f6ff}
+.nas-row .nas-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nas-row small{color:var(--muted);flex-shrink:0}

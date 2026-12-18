@@ -209,25 +209,72 @@
   dz.addEventListener('drop', (ev) => { if (ev.dataTransfer.files[0]) pickFile(ev.dataTransfer.files[0]); });
   function pickFile(f) {
     selectedFile = f;
+    nasSelected = null;
     $('#fileChip').classList.remove('hidden');
     $('#fileName').textContent = f.name;
     $('#fileSize').textContent = (f.size / 1024 / 1024).toFixed(2) + ' MB';
   }
 
+  // ---- NAS 文件选择 ----
+  let nasSelected = null;
+  async function nasBrowse(path) {
+    try {
+      const d = await api('/api/nas/list' + (path ? '?path=' + encodeURIComponent(path) : ''));
+      $('#nasPath').textContent = d.path;
+      const rows = (d.entries || []).map((e) => `<button type="button" class="nas-row" data-path="${attr(e.path)}" data-dir="${e.isDir ? '1' : '0'}">
+        <span class="nas-ico">${e.isDir ? '📁' : '📄'}</span>
+        <span class="nas-name">${attr(e.name)}</span>
+        ${e.isDir ? '' : '<small>' + (e.size / 1024 / 1024).toFixed(2) + ' MB</small>'}
+      </button>`).join('');
+      const up = d.parent ? `<button type="button" class="nas-row" data-path="${attr(d.parent)}" data-dir="1"><span class="nas-ico">↰</span><span class="nas-name">返回上一级</span></button>` : '';
+      $('#nasList').innerHTML = up + (rows || '<div class="empty">此目录没有可打印的文件</div>');
+    } catch (e) { $('#nasList').innerHTML = '<div class="empty">' + escapeHtml(e.message) + '</div>'; }
+  }
+  $('#nasPickBtn').addEventListener('click', () => { $('#nasModal').classList.remove('hidden'); nasBrowse(''); });
+  $('#nasClose').addEventListener('click', () => $('#nasModal').classList.add('hidden'));
+  $('#nasModal').addEventListener('click', (ev) => { if (ev.target === $('#nasModal')) $('#nasModal').classList.add('hidden'); });
+  $('#nasList').addEventListener('click', (ev) => {
+    const row = ev.target.closest('.nas-row');
+    if (!row) return;
+    if (row.dataset.dir === '1') { nasBrowse(row.dataset.path); return; }
+    const name = row.querySelector('.nas-name').textContent;
+    nasSelected = { path: row.dataset.path, name };
+    selectedFile = null;
+    $('#fileChip').classList.remove('hidden');
+    $('#fileName').textContent = name;
+    $('#fileSize').textContent = 'NAS 文件';
+    $('#nasModal').classList.add('hidden');
+    toast('已选择 NAS 文件，请提交打印');
+  });
+
   $('#submitPrint').addEventListener('click', async () => {
-    if (!selectedFile) return toast('请先选择文件', true);
+    if (!selectedFile && !nasSelected) return toast('请先选择文件', true);
     const printer = $('#optPrinter').value;
     if (!printer) return toast('没有可用打印机', true);
-    const fd = new FormData();
-    fd.append('file', selectedFile);
-    const fields = { printer, copies: $('#optCopies').value, media: $('#optMedia').value,
-      sides: $('#optSides').value, color: $('#optColor').value,
-      orientation: $('#optOrientation').value, pageRanges: $('#optRanges').value,
-      fitToPage: $('#optFit').checked ? '1' : '0' };
-    Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
     const btn = $('#submitPrint'); btn.disabled = true; btn.textContent = '正在提交…';
     try {
-      const d = await api('/api/print', { method: 'POST', body: fd });
+      let d;
+      if (nasSelected) {
+        d = await api('/api/print-nas', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            path: nasSelected.path, printer,
+            copies: parseInt($('#optCopies').value, 10) || 1,
+            media: $('#optMedia').value, sides: $('#optSides').value,
+            color: $('#optColor').value, orientation: $('#optOrientation').value,
+            pageRanges: $('#optRanges').value, fitToPage: $('#optFit').checked,
+          }),
+        });
+      } else {
+        const fd = new FormData();
+        fd.append('file', selectedFile);
+        const fields = { printer, copies: $('#optCopies').value, media: $('#optMedia').value,
+          sides: $('#optSides').value, color: $('#optColor').value,
+          orientation: $('#optOrientation').value, pageRanges: $('#optRanges').value,
+          fitToPage: $('#optFit').checked ? '1' : '0' };
+        Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
+        d = await api('/api/print', { method: 'POST', body: fd });
+      }
       toast('已提交：' + d.jobID);
       $('#printHint').innerHTML = `任务 <b>${escapeHtml(d.jobID)}</b> 已发送到 CUPS。可在「任务队列」查看状态。`;
       loadPrintRecent();

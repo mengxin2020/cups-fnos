@@ -18,7 +18,7 @@ import (
 //go:embed web
 var webFS embed.FS
 
-const version = "1.0.2"
+const version = "1.0.3"
 
 type config struct {
 	addr      string
@@ -115,6 +115,8 @@ func main() {
 	mux.HandleFunc("GET /api/jobs", s.handleJobs)
 	mux.HandleFunc("DELETE /api/jobs/{id}", s.handleCancelJob)
 	mux.HandleFunc("POST /api/print", s.handlePrint)
+	mux.HandleFunc("POST /api/print-nas", s.handlePrintNAS)
+	mux.HandleFunc("GET /api/nas/list", s.handleNasList)
 	mux.HandleFunc("GET /api/history", s.handleHistory)
 	mux.HandleFunc("DELETE /api/history", s.handleClearHistory)
 	mux.HandleFunc("GET /api/progress", s.handleProgress)

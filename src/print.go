@@ -68,32 +68,9 @@ func (s *server) handlePrint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	printers, err := listPrinters()
-	if err != nil || len(printers) == 0 {
-		fail(w, http.StatusBadGateway, fmt.Errorf("未找到可用打印机，请先在「打印机」页面添加"))
-		return
-	}
-	printer := strings.TrimSpace(r.FormValue("printer"))
-	if printer == "" {
-		for _, p := range printers {
-			if p.Default {
-				printer = p.Name
-				break
-			}
-		}
-	}
-	if printer == "" {
-		printer = printers[0].Name
-	}
-	found := false
-	for _, p := range printers {
-		if p.Name == printer {
-			found = true
-			break
-		}
-	}
-	if !found {
-		fail(w, http.StatusBadRequest, fmt.Errorf("打印机 %s 不存在", printer))
+	printer, err := s.resolvePrinter(r.FormValue("printer"))
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
 		return
 	}
 
@@ -130,7 +107,40 @@ func (s *server) handlePrint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pdfPath, err := convertToPDF(original, ext, media, s.cfg.uploadDir)
+	s.finalizePrint(w, printer, original, header.Filename, size, opt)
+}
+
+// resolvePrinter 校验打印机存在；名称为空时依次取默认打印机、第一台打印机
+func (s *server) resolvePrinter(name string) (string, error) {
+	printers, err := listPrinters()
+	if err != nil || len(printers) == 0 {
+		return "", fmt.Errorf("未找到可用打印机，请先在「打印机」页面添加")
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		for _, p := range printers {
+			if p.Default {
+				name = p.Name
+				break
+			}
+		}
+	}
+	if name == "" {
+		name = printers[0].Name
+	}
+	for _, p := range printers {
+		if p.Name == name {
+			return name, nil
+		}
+	}
+	return "", fmt.Errorf("打印机 %s 不存在", name)
+}
+
+// finalizePrint 将已落盘的源文件转换为 PDF、提交 CUPS 并写入历史
+func (s *server) finalizePrint(w http.ResponseWriter, printer, original, displayName string, size int64, opt printOptions) {
+	ext := strings.ToLower(filepath.Ext(original))
+	stamp := strings.TrimSuffix(filepath.Base(original), filepath.Ext(original))
+	pdfPath, err := convertToPDF(original, ext, opt.Media, s.cfg.uploadDir)
 	if err != nil {
 		_ = os.Remove(original)
 		fail(w, http.StatusUnprocessableEntity, fmt.Errorf("文件转换失败: %v", err))
@@ -150,14 +160,14 @@ func (s *server) handlePrint(w http.ResponseWriter, r *http.Request) {
 	rec := printRecord{
 		ID:       strings.ReplaceAll(stamp, ".", "-"),
 		Time:     time.Now().Format("2006-01-02 15:04:05"),
-		File:     header.Filename,
+		File:     displayName,
 		Printer:  printer,
-		Copies:   copies,
+		Copies:   opt.Copies,
 		JobID:    jobID,
 		Status:   "已提交",
 		Preview:  "api/file/" + strings.ReplaceAll(stamp, ".", "-"),
 		Bytes:    size,
-		Media:    media,
+		Media:    opt.Media,
 		PDFName:  filepath.Base(pdfPath),
 		Options: map[string]string{
 			"sides": opt.Sides, "color": opt.Color, "orientation": opt.Orientation,
@@ -165,7 +175,7 @@ func (s *server) handlePrint(w http.ResponseWriter, r *http.Request) {
 		},
 	}
 	s.addHistory(rec)
-	log.Printf("提交打印 %s -> %s (job %s)", header.Filename, printer, jobID)
+	log.Printf("提交打印 %s -> %s (job %s)", displayName, printer, jobID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "jobID": jobID, "record": rec})
 }
 

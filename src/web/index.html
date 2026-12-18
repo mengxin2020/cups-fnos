@@ -25,7 +25,7 @@
     </nav>
     <div class="sidebar-foot">
       <div class="side-status"><i id="sideDot" class="dot"></i><span id="sideStatus">正在检查服务…</span></div>
-      <small>v1.0.2</small>
+      <small>v1.0.3</small>
     </div>
   </aside>
 
@@ -85,6 +85,7 @@
             <strong>点击选择或拖拽文件到此处</strong>
             <span>单个文件最大 120 MB</span>
           </label>
+          <button type="button" class="btn ghost wide" id="nasPickBtn">从 NAS 选择文件…</button>
           <div class="file-chip hidden" id="fileChip"><span id="fileName"></span><small id="fileSize"></small></div>
         </div>
         <div class="card">
@@ -112,6 +113,15 @@
         <div class="table-wrap"><table><thead><tr><th>时间</th><th>文件</th><th>打印机</th><th>份数</th><th>任务 ID</th><th>状态</th><th>预览</th></tr></thead><tbody id="printRecentRows"></tbody></table></div>
       </div>
     </section>
+
+    <div class="modal hidden" id="nasModal">
+      <div class="modal-box card">
+        <div class="card-head"><h3>从 NAS 选择文件</h3><button class="btn ghost small" id="nasClose">关闭</button></div>
+        <div class="nas-path" id="nasPath"></div>
+        <div class="nas-list" id="nasList">加载中…</div>
+        <div class="hint">仅显示可打印的文件类型（PDF / 图片 / Office / 文本）</div>
+      </div>
+    </div>
 
     <section id="page-printers" class="page hidden">
       <div class="card">
@@ -168,7 +178,7 @@
       <div class="grid-2">
         <div class="card">
           <div class="card-head"><h3>应用信息</h3></div>
-          <dl class="info"><dt>应用</dt><dd>CUPS 打印中心</dd><dt>版本</dt><dd>1.0.2</dd><dt>运行端口</dt><dd id="infoPort">-</dd><dt>数据来源</dt><dd id="infoData">-</dd><dt>认证</dt><dd>无账号系统（局域网内可直接访问）</dd></dl>
+          <dl class="info"><dt>应用</dt><dd>CUPS 打印中心</dd><dt>版本</dt><dd>1.0.3</dd><dt>运行端口</dt><dd id="infoPort">-</dd><dt>数据来源</dt><dd id="infoData">-</dd><dt>认证</dt><dd>无账号系统（局域网内可直接访问）</dd></dl>
         </div>
         <div class="card">
           <div class="card-head"><h3>安装进度记录</h3></div>
