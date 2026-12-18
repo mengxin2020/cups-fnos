@@ -98,40 +98,53 @@ if [ -n "$EXTRA" ]; then
   if [ -n "$CLEAN" ]; then PACKAGES="$PACKAGES $CLEAN"; fi
 fi
 
-# 2) 刷新 apt 软件源
-write_progress 8 "更新软件源" "正在刷新 apt 软件源，请稍候…"
-DEBIAN_FRONTEND=noninteractive run_with_timeout apt-get update -o Acquire::Retries=2 >> "$APT_LOG" 2>&1
-if [ $? -ne 0 ]; then
-  stop_progress_server
-  error_exit "apt 软件源刷新失败，请检查 NAS 网络连接或软件源配置。"
-fi
+# 2) 检测所需包是否已安装：升级/重装时不再重复执行 apt
+pkg_installed() {
+  [ "$(dpkg-query -W -f='${Status}' "$1" 2>/dev/null)" = "install ok installed" ]
+}
+MISSING=""
+for p in $PACKAGES; do
+  pkg_installed "$p" || MISSING="$MISSING $p"
+done
+MISSING=$(printf '%s' "$MISSING" | sed 's/^ *//')
 
-# 3) 通过 apt 安装 CUPS 与精简打印组件，并解析 apt 状态输出为百分比
-write_progress 15 "安装 CUPS" "正在通过 apt 安装 CUPS 与基础打印组件…"
-DEBIAN_FRONTEND=noninteractive run_with_timeout apt-get install -y \
-  -o Dpkg::Options::="--force-confdef" \
-  -o Dpkg::Options::="--force-confold" \
-  -o APT::Status-Fd=1 \
-  $PACKAGES 2>&1 | tee -a "$APT_LOG" | while IFS= read -r line; do
-    case "$line" in
-      pmstatus:*|dlstatus:*)
-        pkg=$(printf '%s' "$line" | cut -d: -f2)
-        pct=$(printf '%s' "$line" | cut -d: -f3)
-        case "$pct" in
-          ''|*[!0-9]*) ;;
-          *) calc=$((15 + pct * 65 / 100))
-             write_progress "$calc" "安装 CUPS" "正在处理 ${pkg}（${pct}%）…" ;;
-        esac
-        ;;
-      Setting\ up*|Unpacking*|Get:*)
-        echo "$line" >> "$INST_LOG"
-        ;;
-    esac
-  done
-APT_RC=${PIPESTATUS[0]}
-if [ "$APT_RC" -ne 0 ]; then
-  stop_progress_server
-  error_exit "apt 安装 CUPS 失败（退出码 ${APT_RC}），请查看应用日志中的 apt 输出。"
+if [ -z "$MISSING" ]; then
+  write_progress 80 "检测完成" "CUPS 与打印组件均已安装，跳过 apt 步骤。"
+else
+  # 3) 仅安装缺失的包：刷新软件源并解析 apt 状态输出为百分比
+  write_progress 8 "更新软件源" "检测到缺少组件（$MISSING），正在刷新 apt 软件源…"
+  DEBIAN_FRONTEND=noninteractive run_with_timeout apt-get update -o Acquire::Retries=2 >> "$APT_LOG" 2>&1
+  if [ $? -ne 0 ]; then
+    stop_progress_server
+    error_exit "apt 软件源刷新失败，请检查 NAS 网络连接或软件源配置。"
+  fi
+
+  write_progress 15 "安装 CUPS" "正在通过 apt 安装缺失的打印组件…"
+  DEBIAN_FRONTEND=noninteractive run_with_timeout apt-get install -y \
+    -o Dpkg::Options::="--force-confdef" \
+    -o Dpkg::Options::="--force-confold" \
+    -o APT::Status-Fd=1 \
+    $MISSING 2>&1 | tee -a "$APT_LOG" | while IFS= read -r line; do
+      case "$line" in
+        pmstatus:*|dlstatus:*)
+          pkg=$(printf '%s' "$line" | cut -d: -f2)
+          pct=$(printf '%s' "$line" | cut -d: -f3)
+          case "$pct" in
+            ''|*[!0-9]*) ;;
+            *) calc=$((15 + pct * 65 / 100))
+               write_progress "$calc" "安装 CUPS" "正在处理 ${pkg}（${pct}%）…" ;;
+          esac
+          ;;
+        Setting\ up*|Unpacking*|Get:*)
+          echo "$line" >> "$INST_LOG"
+          ;;
+      esac
+    done
+  APT_RC=${PIPESTATUS[0]}
+  if [ "$APT_RC" -ne 0 ]; then
+    stop_progress_server
+    error_exit "apt 安装 CUPS 失败（退出码 ${APT_RC}），请查看应用日志中的 apt 输出。"
+  fi
 fi
 
 # 4) 关键约束：CUPS 安装完成后才继续安装应用
