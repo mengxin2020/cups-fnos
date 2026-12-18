@@ -45,7 +45,7 @@
     $$('.page').forEach((p) => p.classList.toggle('hidden', p.id !== 'page-' + page));
     $('#pageTitle').textContent = titles[page][0];
     $('#pageSub').textContent = titles[page][1];
-    if (page === 'dashboard') loadStatus();
+    if (page === 'dashboard') { loadStatus(); loadProgress(); }
     if (page === 'print') { loadPrinters(); loadPrintRecent(); }
     if (page === 'printers') loadPrinters();
     if (page === 'drivers') { loadDrivers(); pollDriverTask(); }
