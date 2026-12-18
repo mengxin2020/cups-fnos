@@ -6,14 +6,14 @@
         "type": "switch",
         "field": "wizard_purge_cups",
         "label": "同时卸载 CUPS 及打印组件",
-        "initValue": "true",
+        "initValue": true,
         "helpText": "默认开启。若 NAS 上其他应用也依赖 CUPS，请关闭此项。"
       },
       {
         "type": "switch",
         "field": "wizard_keep_data",
         "label": "保留打印记录与上传文件",
-        "initValue": "false"
+        "initValue": false
       },
       {
         "type": "tips",
