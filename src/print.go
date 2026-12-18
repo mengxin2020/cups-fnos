@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"image"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -136,10 +137,70 @@ func (s *server) resolvePrinter(name string) (string, error) {
 	return "", fmt.Errorf("打印机 %s 不存在", name)
 }
 
+// detectOrientation 按源内容宽高判断打印方向；无法判断时保持纵向
+func detectOrientation(path, ext string) string {
+	switch ext {
+	case ".jpg", ".jpeg", ".png":
+		if f, err := os.Open(path); err == nil {
+			defer f.Close()
+			if cfg, _, err := image.DecodeConfig(f); err == nil && cfg.Width > 0 && cfg.Height > 0 {
+				if cfg.Width > cfg.Height {
+					return "landscape"
+				}
+				return "portrait"
+			}
+		}
+	case ".pdf":
+		if w, h, ok := pdfFirstPageSize(path); ok && w > 0 && h > 0 {
+			if w > h {
+				return "landscape"
+			}
+			return "portrait"
+		}
+	}
+	return "portrait"
+}
+
+// pdfFirstPageSize 解析 PDF 第一页的 MediaBox，返回页面宽高
+func pdfFirstPageSize(path string) (float64, float64, bool) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, 0, false
+	}
+	defer f.Close()
+	buf := make([]byte, 1<<20)
+	n, _ := io.ReadFull(f, buf)
+	if n <= 0 {
+		return 0, 0, false
+	}
+	m := pdfMediaBoxRe.FindSubmatch(buf[:n])
+	if m == nil {
+		return 0, 0, false
+	}
+	nums := make([]float64, 4)
+	for i, s := range m[1:] {
+		v, err := strconv.ParseFloat(string(s), 64)
+		if err != nil {
+			return 0, 0, false
+		}
+		nums[i] = v
+	}
+	w, h := nums[2]-nums[0], nums[3]-nums[1]
+	if w <= 0 || h <= 0 {
+		return 0, 0, false
+	}
+	return w, h, true
+}
+
+var pdfMediaBoxRe = regexp.MustCompile(`MediaBox\s*\[\s*(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s+(-?[\d.]+)\s*\]`)
+
 // finalizePrint 将已落盘的源文件转换为 PDF、提交 CUPS 并写入历史
 func (s *server) finalizePrint(w http.ResponseWriter, printer, original, displayName string, size int64, opt printOptions) {
 	ext := strings.ToLower(filepath.Ext(original))
 	stamp := strings.TrimSuffix(filepath.Base(original), filepath.Ext(original))
+	if opt.Orientation == "auto" || strings.TrimSpace(opt.Orientation) == "" {
+		opt.Orientation = detectOrientation(original, ext)
+	}
 	pdfPath, err := convertToPDF(original, ext, opt.Media, s.cfg.uploadDir)
 	if err != nil {
 		_ = os.Remove(original)

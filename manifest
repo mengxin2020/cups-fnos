@@ -1,5 +1,5 @@
 appname=cups-print
-version=1.0.3
+version=1.0.4
 display_name=CUPS 打印中心
 desc=飞牛 fnOS 原生打印应用。安装时通过 apt 自动部署 CUPS 与基础打印组件，无需 Docker、无需登录账号、无 API 密钥。支持 PDF/图片/Office 上传打印、打印机管理、按需 apt 安装常用驱动、任务队列与实时安装进度；卸载时一并清除 CUPS。
 source=thirdparty
@@ -16,4 +16,4 @@ desktop_uidir=ui
 desktop_applaunchname=cups-print.main
 install_type=
 disable_authorization_path=true
-changelog=1.0.3：打印页支持浏览并选择 NAS 上的文件直接打印。
+changelog=1.0.4：打印方向支持「自动（按内容）」，按图片像素或 PDF 页面宽高自动选择横/纵向；修复 NAS 打印份数与概览页进度显示。
