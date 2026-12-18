@@ -151,6 +151,9 @@ func (s *server) handlePrintNAS(w http.ResponseWriter, r *http.Request) {
 	if _, ok := mediaPoints[req.Media]; !ok {
 		req.Media = "A4"
 	}
+	if req.Copies < 1 || req.Copies > 99 {
+		req.Copies = 1
+	}
 	// 复制到上传目录，统一走同一套转换与提交流程
 	stamp := uniqueStamp()
 	local := filepath.Join(s.cfg.uploadDir, stamp+ext)
