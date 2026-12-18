@@ -18,7 +18,7 @@ import (
 //go:embed web
 var webFS embed.FS
 
-const version = "1.0.4"
+const version = "1.0.3"
 
 type config struct {
 	addr      string
