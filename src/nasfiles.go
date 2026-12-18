@@ -39,6 +39,10 @@ func nasRoots() []string {
 
 // nasResolve 校验路径位于允许的根目录内（解析符号链接后再校验），返回真实绝对路径
 func nasResolve(path string) (string, error) {
+	return nasResolveIn(nasRoots(), path)
+}
+
+func nasResolveIn(roots []string, path string) (string, error) {
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return "", fmt.Errorf("路径为空")
@@ -47,7 +51,7 @@ func nasResolve(path string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("路径不存在或不可访问")
 	}
-	for _, root := range nasRoots() {
+	for _, root := range roots {
 		rroot, err := filepath.EvalSymlinks(root)
 		if err != nil {
 			continue
@@ -61,11 +65,11 @@ func nasResolve(path string) (string, error) {
 
 func (s *server) handleNasList(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("path"))
-	roots := nasRoots()
+	roots := s.rootsFor(r)
 	if q == "" {
 		q = roots[0]
 	}
-	real, err := nasResolve(q)
+	real, err := nasResolveIn(roots, q)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
@@ -107,7 +111,7 @@ func (s *server) handleNasList(w http.ResponseWriter, r *http.Request) {
 	})
 	parent := ""
 	if p := filepath.Dir(real); p != real {
-		if _, err := nasResolve(p); err == nil {
+		if _, err := nasResolveIn(roots, p); err == nil {
 			parent = p
 		}
 	}
@@ -130,7 +134,7 @@ func (s *server) handlePrintNAS(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("请求格式错误: %v", err))
 		return
 	}
-	real, err := nasResolve(req.Path)
+	real, err := nasResolveIn(s.rootsFor(r), req.Path)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
