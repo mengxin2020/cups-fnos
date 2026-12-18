@@ -3,17 +3,24 @@
     "stepTitle": "卸载选项",
     "items": [
       {
-        "type": "switch",
+        "type": "radio",
         "field": "wizard_purge_cups",
-        "label": "同时卸载 CUPS 及打印组件",
-        "initValue": true,
-        "helpText": "默认开启。若 NAS 上其他应用也依赖 CUPS，请关闭此项。"
+        "label": "CUPS 打印组件",
+        "initValue": "true",
+        "options": [
+          { "label": "同时卸载 CUPS（若其他应用依赖 CUPS 请选保留）", "value": "true" },
+          { "label": "保留 CUPS 组件", "value": "false" }
+        ]
       },
       {
-        "type": "switch",
+        "type": "radio",
         "field": "wizard_keep_data",
-        "label": "保留打印记录与上传文件",
-        "initValue": false
+        "label": "打印记录与上传文件",
+        "initValue": "false",
+        "options": [
+          { "label": "清理打印记录与上传文件", "value": "false" },
+          { "label": "保留打印记录与上传文件", "value": "true" }
+        ]
       },
       {
         "type": "tips",
