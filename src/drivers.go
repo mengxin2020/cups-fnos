@@ -102,7 +102,8 @@ func installedPrintDriverItems() []driverItem {
 			strings.HasPrefix(lower, "hplip") || strings.HasPrefix(lower, "cups-pdf") ||
 			strings.HasPrefix(lower, "openprinting-ppds") || strings.HasPrefix(lower, "foomatic-db") ||
 			strings.HasPrefix(lower, "ipp-usb") || strings.Contains(lower, "pixlab") ||
-			strings.Contains(lower, "printer") || strings.Contains(lower, "print-driver")
+			(strings.Contains(lower, "printer") && !strings.HasPrefix(lower, "system-config-printer")) ||
+			strings.Contains(lower, "print-driver")
 		if !isPrintDriver {
 			continue
 		}
@@ -252,7 +253,7 @@ func (s *server) handleDriverUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if action == "zip" {
-		go runDriverZip(t, path)
+		go runDriverZip(t, path, dir)
 	} else {
 		go runDriverCommand(t, action, path)
 	}
@@ -361,7 +362,9 @@ func runDriverCommandOnce(t *driverTask, action, arg string, finish bool) error 
 		case err := <-done:
 			readNew()
 			if ctx.Err() == context.DeadlineExceeded {
-				e := fmt.Errorf("驱动安装超时（30 分钟），请检查 apt/dpkg 锁是否被占用")
+				// select 可能在 ctx.Done 与 done 同时就绪时先选中本分支，仍需杀掉进程组
+				killDriverProcessGroup(cmd)
+				e := fmt.Errorf("驱动安装超时（30 分钟），已终止安装进程")
 				if finish { finishDriverTask(t, e.Error()) }
 				return e
 			}
@@ -424,9 +427,10 @@ func isOtherArchDeb(name string) bool {
 	}
 }
 
-func extractDriverZip(zippath string) ([]driverFile, func(), error) {
+func extractDriverZip(zippath, baseDir string) ([]driverFile, func(), error) {
 	noCleanup := func() {}
-	dest, err := os.MkdirTemp("", "cups-driver-")
+	// 解压到应用数据目录内（uploads/drivers），driver-helper 只允许安装该目录下的文件
+	dest, err := os.MkdirTemp(baseDir, "zip-")
 	if err != nil { return nil, noCleanup, err }
 	cleanup := func() { _ = os.RemoveAll(dest) }
 	type zipEntry struct {
@@ -488,8 +492,8 @@ func extractDriverZip(zippath string) ([]driverFile, func(), error) {
 	return files, cleanup, nil
 }
 
-func runDriverZip(t *driverTask, path string) {
-	files, cleanup, err := extractDriverZip(path)
+func runDriverZip(t *driverTask, path, baseDir string) {
+	files, cleanup, err := extractDriverZip(path, baseDir)
 	if err != nil {
 		finishDriverTask(t, "解压驱动包失败："+err.Error())
 		return

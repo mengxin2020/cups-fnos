@@ -83,6 +83,20 @@ func TestSplitIPPValuesWithTypePrefix(t *testing.T) {
 	}
 }
 
+// 回归测试：引号内含逗号的耗材名不应被拆分错位
+func TestSplitIPPValuesQuotedComma(t *testing.T) {
+	got := splitIPPValues(`"Toner, Black", "Cyan", 50`)
+	want := []string{"Toner, Black", "Cyan", "50"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("got %v, want %v", got, want)
+		}
+	}
+}
+
 func TestDefaultPrintColor(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{{"", "mono"}, {"mono", "mono"}, {"color", "color"}, {"COLOR", "color"}, {"bad", "mono"}} {
 		if got := defaultPrintColor(tc.in); got != tc.want {
@@ -116,6 +130,19 @@ func TestBuildTextPDF(t *testing.T) {
 	}
 	if !bytes.Contains(pdf, []byte("hello")) {
 		t.Error("text content missing")
+	}
+}
+
+// 回归测试：换行符不得被控制字符清理误删（1.0.3 曾把多行文本合并成一行）
+func TestBuildTextPDFMultiline(t *testing.T) {
+	pdf := buildTextPDF("line1\nline2\nline3", 595, 842, ".txt")
+	for _, line := range []string{"(line1) Tj", "(line2) Tj", "(line3) Tj"} {
+		if !bytes.Contains(pdf, []byte(line)) {
+			t.Errorf("multiline content missing %q; newline may have been stripped", line)
+		}
+	}
+	if bytes.Contains(pdf, []byte("(line1line2)")) {
+		t.Error("lines were merged; newline was stripped")
 	}
 }
 

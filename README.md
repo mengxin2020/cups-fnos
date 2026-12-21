@@ -105,12 +105,13 @@ appcenter-cli start cups-print
 
 ## 说明与限制
 
-- 无账号系统意味着局域网内任何能访问 1180 端口的人都可以打印/管理队列，请自行做好网络隔离。
+- 无账号系统意味着局域网内任何能访问 1180 端口的人都可以打印/管理队列，请自行做好网络隔离。**注意：驱动上传安装涉及以 root 执行 DEB 包内脚本，请勿将 1180 端口暴露到公网或不可信网络。**
 - 安装阶段需要 NAS 能访问 Debian/Ubuntu apt 软件源；离线环境请提前配置本地源或自行预装依赖。
 - 应用进程以专用用户 `cupsprint` 运行，`lp`/`lpadmin` 权限通过 `config/privilege` 的 `join-groups` 和安装脚本授权。
 - 文本转 PDF 使用内置 Latin 字体，中文文本建议转换为 PDF 或 Office 后再打印。
 - 安装期的 1181 端口只在 `install_callback` 执行期间临时存在，安装完成后自动关闭。
-- 驱动安装通过 `/etc/sudoers.d/cups-print` 授权应用用户执行 `app/bin/driver-helper`，助手内部只接受白名单包名，或安装用户上传的 `PPD / PPD.GZ / DEB`；`ZIP` 由应用侧递归解压后逐个调用助手。`DEB` 会以 root 执行包内安装脚本，请只上传可信文件。卸载应用时会自动删除该授权文件。
+- 驱动安装通过 `/etc/sudoers.d/cups-print` 授权应用用户执行 `app/bin/driver-helper`，助手内部只接受白名单包名，或安装用户上传的 `PPD / PPD.GZ / DEB`；`ZIP` 由应用侧递归解压后逐个调用助手。助手强制校验驱动文件必须位于应用数据目录 `var/uploads/drivers` 内（含符号链接解析），防止借助 sudo 复制系统敏感文件；`DEB` 仍会以 root 执行包内安装脚本，请只上传可信文件。卸载应用时会自动删除该授权文件。
+- 用户授权目录实时查询仅信任来自 fnOS 网关 Unix socket 的请求（网关注入的 `X-Trim-Userid`）；直连 TCP 端口的请求可伪造该头，一律回退到环境变量配置的目录。
 
 ## 移动端
 

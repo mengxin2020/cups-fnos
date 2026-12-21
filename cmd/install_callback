@@ -93,8 +93,16 @@ BASE_PACKAGES="cups cups-client cups-filters sudo"
 EXTRA="${wizard_extra_packages:-}"
 PACKAGES="$BASE_PACKAGES"
 if [ -n "$EXTRA" ]; then
-  # 仅允许包名字符，避免注入
-  CLEAN=$(printf '%s' "$EXTRA" | tr -cd 'A-Za-z0-9._+ -')
+  # 逐词清洗：仅允许包名字符；以 '-' 开头的词丢弃，避免被 apt 解析为命令行选项
+  CLEAN=""
+  for w in $EXTRA; do
+    w=$(printf '%s' "$w" | tr -cd 'A-Za-z0-9._+-')
+    case "$w" in
+      ""|-*|[!A-Za-z0-9]*) continue ;;
+    esac
+    CLEAN="$CLEAN $w"
+  done
+  CLEAN=$(printf '%s' "$CLEAN" | sed 's/^ *//')
   if [ -n "$CLEAN" ]; then PACKAGES="$PACKAGES $CLEAN"; fi
 fi
 
@@ -186,7 +194,7 @@ fi
 
 # 6) 写入应用配置并标记安装完成
 cat > "$ETC/app.conf" <<EOF
-VERSION=${TRIM_APPVER:-1.0.3}
+VERSION=${TRIM_APPVER:-1.0.4}
 PORT=$PORT
 PACKAGES="$PACKAGES"
 INSTALL_TIME="$(date '+%Y-%m-%d %H:%M:%S')"

@@ -53,7 +53,8 @@ func scanNetworkPrinters(subnet string) []discoveredPrinter {
 		targets = targets[:900]
 	}
 
-	resultCh := make(chan discoveredPrinter, 64)
+	// 缓冲至少容纳全部目标：即使调用方因总时长兜底提前返回，worker 也不会阻塞在发送上导致 goroutine 泄漏
+	resultCh := make(chan discoveredPrinter, len(targets)+64)
 	jobs := make(chan target)
 	var wg sync.WaitGroup
 	workers := 96

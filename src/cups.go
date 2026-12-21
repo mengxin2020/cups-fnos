@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -115,7 +116,18 @@ func listPrinters() ([]printerInfo, error) {
 		return nil, err
 	}
 	uris := map[string]string{}
-	if vout, verr := runCmd(8*time.Second, "lpstat", "-v"); verr == nil {
+	accepting := map[string]bool{}
+	jobsOut := ""
+	// 三个辅助查询并行执行，避免串行叠加拖慢状态接口
+	var auxWG sync.WaitGroup
+	auxWG.Add(3)
+	go func() {
+		defer auxWG.Done()
+		vout, verr := runCmd(8*time.Second, "lpstat", "-v")
+		if verr != nil {
+			return
+		}
+		m := map[string]string{}
 		for _, line := range strings.Split(vout, "\n") {
 			line = strings.TrimSpace(line)
 			if !strings.HasPrefix(line, "device for ") {
@@ -124,19 +136,34 @@ func listPrinters() ([]printerInfo, error) {
 			rest := strings.TrimPrefix(line, "device for ")
 			idx := strings.Index(rest, ": ")
 			if idx > 0 {
-				uris[strings.TrimSpace(rest[:idx])] = strings.TrimSpace(rest[idx+2:])
+				m[strings.TrimSpace(rest[:idx])] = strings.TrimSpace(rest[idx+2:])
 			}
 		}
-	}
-	accepting := map[string]bool{}
-	if aout, aerr := runCmd(8*time.Second, "lpstat", "-a"); aerr == nil {
+		uris = m
+	}()
+	go func() {
+		defer auxWG.Done()
+		aout, aerr := runCmd(8*time.Second, "lpstat", "-a")
+		if aerr != nil {
+			return
+		}
+		m := map[string]bool{}
 		for _, line := range strings.Split(aout, "\n") {
 			f := strings.Fields(line)
 			if len(f) >= 2 {
-				accepting[f[0]] = strings.HasPrefix(strings.ToLower(f[1]), "accepting")
+				m[f[0]] = strings.HasPrefix(strings.ToLower(f[1]), "accepting")
 			}
 		}
-	}
+		accepting = m
+	}()
+	go func() {
+		defer auxWG.Done()
+		jout, jerr := runCmd(8*time.Second, "lpstat", "-o")
+		if jerr == nil {
+			jobsOut = jout
+		}
+	}()
+	auxWG.Wait()
 	result := []printerInfo{}
 	defaultName := ""
 	for _, line := range strings.Split(out, "\n") {
@@ -176,7 +203,7 @@ func listPrinters() ([]printerInfo, error) {
 		}
 		result = append(result, p)
 	}
-	if jobsOut, jerr := runCmd(8*time.Second, "lpstat", "-o"); jerr == nil {
+	if jobsOut != "" {
 		for i := range result {
 			for _, line := range strings.Split(jobsOut, "\n") {
 				if strings.HasPrefix(strings.TrimSpace(line), result[i].Name+"-") {
@@ -660,7 +687,7 @@ func parseIPPLevel(v string) (int, bool) {
 
 func splitIPPValues(raw string) []string {
 	raw = strings.TrimSpace(raw)
-	parts := strings.Split(raw, ",")
+	parts := splitOutsideQuotes(raw)
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
 		p = strings.TrimSpace(p)
@@ -674,6 +701,26 @@ func splitIPPValues(raw string) []string {
 		}
 	}
 	return out
+}
+
+// splitOutsideQuotes 按不在双引号内的逗号切分，避免含逗号的耗材名被错误拆分
+func splitOutsideQuotes(s string) []string {
+	parts := []string{}
+	var sb strings.Builder
+	inQuote := false
+	for _, r := range s {
+		switch {
+		case r == '"':
+			inQuote = !inQuote
+			sb.WriteRune(r)
+		case r == ',' && !inQuote:
+			parts = append(parts, sb.String())
+			sb.Reset()
+		default:
+			sb.WriteRune(r)
+		}
+	}
+	return append(parts, sb.String())
 }
 
 func ipptoolTestFile() (string, func(), error) {

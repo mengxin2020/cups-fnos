@@ -1,15 +1,18 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"encoding/json"
 	"flag"
+	"io"
 	"io/fs"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,7 +21,7 @@ import (
 //go:embed web
 var webFS embed.FS
 
-const version = "1.0.3"
+const version = "1.0.4"
 
 type config struct {
 	addr      string
@@ -31,6 +34,16 @@ type server struct {
 	cfg     config
 	mu      sync.Mutex
 	history []printRecord
+}
+
+// gatewayCtxKey 标记请求来自 fnOS 网关的 Unix socket（可信任网关注入的用户头）
+type gatewayCtxKey struct{}
+
+func markGatewayRequest(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), gatewayCtxKey{}, true)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
 }
 
 func env(key, fallback string) string {
@@ -87,6 +100,9 @@ func main() {
 	if err := os.MkdirAll(filepath.Dir(cfg.logPath), 0o775); err != nil {
 		log.Fatal(err)
 	}
+
+	// 写入真实服务进程 PID，供 cmd/main 的 status/stop 精确管理
+	_ = os.WriteFile(filepath.Join(dataDir, "app.pid"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644)
 
 	s := &server{cfg: cfg}
 	s.loadHistory()
@@ -155,7 +171,8 @@ func main() {
 		if ln, err := net.Listen("unix", sockPath); err == nil {
 			_ = os.Chmod(sockPath, 0o666)
 			go func() {
-				if err := http.Serve(ln, handler); err != nil {
+				// 经网关 socket 进来的请求才标记为可信（rootsFor 才会信任 X-Trim-Userid）
+				if err := http.Serve(ln, markGatewayRequest(handler)); err != nil {
 					log.Printf("gateway socket stopped: %v", err)
 				}
 			}()
@@ -209,11 +226,37 @@ func (s *server) handleLogs(w http.ResponseWriter, r *http.Request) {
 }
 
 func tailFile(path string, n int) []string {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		return []string{}
 	}
-	parts := strings.Split(strings.TrimRight(string(data), "\n"), "\n")
+	defer f.Close()
+	// 日志可能很大，只读取末尾 64KB 足够生成最后 200 行
+	const maxRead = 64 << 10
+	info, err := f.Stat()
+	if err != nil {
+		return []string{}
+	}
+	offset := int64(0)
+	if info.Size() > maxRead {
+		offset = info.Size() - maxRead
+	}
+	if _, err := f.Seek(offset, io.SeekStart); err != nil {
+		return []string{}
+	}
+	buf := make([]byte, maxRead)
+	read, _ := io.ReadFull(f, buf)
+	if read <= 0 {
+		return []string{}
+	}
+	text := string(buf[:read])
+	if offset > 0 {
+		// 丢弃开头的半行
+		if idx := strings.IndexByte(text, '\n'); idx >= 0 {
+			text = text[idx+1:]
+		}
+	}
+	parts := strings.Split(strings.TrimRight(text, "\n"), "\n")
 	if len(parts) > n {
 		parts = parts[len(parts)-n:]
 	}

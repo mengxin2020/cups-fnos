@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -104,6 +105,7 @@ func (s *server) handlePrint(w http.ResponseWriter, r *http.Request) {
 	size, err := io.Copy(out, io.LimitReader(file, 120<<20))
 	out.Close()
 	if err != nil {
+		_ = os.Remove(original)
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -218,6 +220,11 @@ func (s *server) finalizePrint(w http.ResponseWriter, printer, original, display
 		return
 	}
 
+	// PDFName 存相对 uploadDir 的路径（Office 转换产物位于 converted/ 子目录），handleFile 据此定位
+	pdfRel := filepath.Base(pdfPath)
+	if rel, relErr := filepath.Rel(s.cfg.uploadDir, pdfPath); relErr == nil && !strings.HasPrefix(rel, "..") {
+		pdfRel = rel
+	}
 	rec := printRecord{
 		ID:       strings.ReplaceAll(stamp, ".", "-"),
 		Time:     time.Now().Format("2006-01-02 15:04:05"),
@@ -229,7 +236,7 @@ func (s *server) finalizePrint(w http.ResponseWriter, printer, original, display
 		Preview:  "api/file/" + strings.ReplaceAll(stamp, ".", "-"),
 		Bytes:    size,
 		Media:    opt.Media,
-		PDFName:  filepath.Base(pdfPath),
+		PDFName:  pdfRel,
 		Options: map[string]string{
 			"sides": opt.Sides, "color": opt.Color, "orientation": opt.Orientation,
 			"pageRanges": opt.PageRanges,
@@ -239,6 +246,9 @@ func (s *server) finalizePrint(w http.ResponseWriter, printer, original, display
 	log.Printf("提交打印 %s -> %s (job %s)", displayName, printer, jobID)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "jobID": jobID, "record": rec})
 }
+
+// sofficeMu 串行化 LibreOffice 转换：soffice 为单实例模型，并发调用会因 profile 锁失败
+var sofficeMu sync.Mutex
 
 func convertToPDF(src, ext, media, workDir string) (string, error) {
 	base := strings.TrimSuffix(filepath.Base(src), filepath.Ext(src))
@@ -288,9 +298,11 @@ func convertToPDF(src, ext, media, workDir string) (string, error) {
 		if err := os.MkdirAll(outdir, 0o775); err != nil {
 			return "", err
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		cmd := exec.CommandContext(ctx, "soffice", "--headless", "--norestore", "--convert-to", "pdf", "--outdir", outdir, src)
+	sofficeMu.Lock()
+	defer sofficeMu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "soffice", "--headless", "--norestore", "--convert-to", "pdf", "--outdir", outdir, src)
 		out, err := cmd.CombinedOutput()
 		if ctx.Err() == context.DeadlineExceeded {
 			return "", fmt.Errorf("Office 转换超时（5 分钟）")
@@ -372,14 +384,17 @@ func buildJPEGPDF(jpegData []byte, imgW, imgH int, pageW, pageH float64) ([]byte
 	obj2 := []byte("<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
 	obj3 := []byte(fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %.2f %.2f] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>", pageW, pageH))
 	colorspace := "/DeviceRGB"
+	decode := ""
 	switch jpegComponents(jpegData) {
 	case 1:
 		colorspace = "/DeviceGray"
 	case 4:
+		// Adobe CMYK JPEG 的分量是反转的，嵌入 PDF 必须加 Decode 才能正确显示颜色
 		colorspace = "/DeviceCMYK"
+		decode = " /Decode [1 0 1 0 1 0 1 0]"
 	}
 	var obj4 bytes.Buffer
-	fmt.Fprintf(&obj4, "<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace %s /BitsPerComponent 8 /Filter /DCTDecode /Length %d >>\nstream\n", imgW, imgH, colorspace, len(jpegData))
+	fmt.Fprintf(&obj4, "<< /Type /XObject /Subtype /Image /Width %d /Height %d /ColorSpace %s%s /BitsPerComponent 8 /Filter /DCTDecode /Length %d >>\nstream\n", imgW, imgH, colorspace, decode, len(jpegData))
 	obj4.Write(jpegData)
 	obj4.WriteString("\nendstream")
 	content := fmt.Sprintf("q\n%.2f 0 0 %.2f %.2f %.2f cm\n/Im0 Do\nQ\n", w, h, x, y)
@@ -394,10 +409,12 @@ func pdfEscape(s string) string {
 	return s
 }
 
-var ansiOnly = regexp.MustCompile(`[\x00-\x1F]`)
+var ansiOnly = regexp.MustCompile(`[\x00-\x08\x0B-\x1F]`)
 
 func buildTextPDF(text string, pageW, pageH float64, ext string) []byte {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
+	// 制表符转为空格；注意 \n (0x0A) 必须保留，否则多行文本会被合并成一行
+	text = strings.ReplaceAll(text, "\t", "    ")
 	text = ansiOnly.ReplaceAllString(text, "")
 	if ext == ".md" {
 		text = regexp.MustCompile(`(?m)^#{1,6}\s+`).ReplaceAllString(text, "")
@@ -460,7 +477,8 @@ func (s *server) handleTestPrint(w http.ResponseWriter, r *http.Request) {
 	stamp := uniqueStamp()
 	pdfName := "test-" + strings.ReplaceAll(stamp, ".", "-") + ".pdf"
 	page := mediaPoints["A4"]
-	pdf := buildTextPDF("CUPS 打印中心测试页\n\n打印机: "+name+"\n时间: "+time.Now().Format("2006-01-02 15:04:05")+"\n\n如果您看到这页内容，说明打印链路正常。", page[0], page[1], ".txt")
+	// 内置 Type1 字体仅支持 Latin-1，测试页使用英文确保可读
+	pdf := buildTextPDF("*** CUPS Print Center Test Page ***\n\nPrinter: "+name+"\nTime: "+time.Now().Format("2006-01-02 15:04:05")+"\n\nIf you can read this page, the print pipeline is working.", page[0], page[1], ".txt")
 	path := filepath.Join(s.cfg.uploadDir, pdfName)
 	if err := os.WriteFile(path, pdf, 0o644); err != nil {
 		fail(w, http.StatusInternalServerError, err)

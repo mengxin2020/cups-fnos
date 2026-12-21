@@ -8,6 +8,21 @@ set -u
 action="${1:-}"
 arg="${2:-}"
 
+# 允许安装的驱动文件目录：由助手自身从脚本安装位置推导（target/bin -> 应用根/var/uploads/drivers），
+# 不信任调用方传入的路径参数，防止通过 sudo 复制系统敏感文件（如 /etc/shadow）。
+SELF="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
+ALLOW_DIR="$(dirname "$(dirname "$(dirname "$SELF")")")/var/uploads/drivers"
+
+require_allowed_file() {
+  if [ ! -f "$1" ]; then echo "文件不存在: $1" >&2; exit 2; fi
+  local real
+  real="$(realpath -m -- "$1" 2>/dev/null)" || { echo "无法解析文件路径: $1" >&2; exit 2; }
+  case "$real" in
+    "$ALLOW_DIR"/*) ;;
+    *) echo "出于安全考虑，驱动文件必须位于应用数据目录（$ALLOW_DIR）内" >&2; exit 2 ;;
+  esac
+}
+
 case "$action" in
   package)
     case "$arg" in
@@ -26,7 +41,7 @@ case "$action" in
       "$arg"
     ;;
   ppd)
-    if [ ! -f "$arg" ]; then echo "文件不存在: $arg" >&2; exit 2; fi
+    require_allowed_file "$arg"
     base="$(basename "$arg")"
     case "$base" in
       *.ppd|*.ppd.gz|*.PPD|*.PPD.GZ) ;;
@@ -38,7 +53,7 @@ case "$action" in
     echo "PPD 已安装: $base"
     ;;
   deb)
-    if [ ! -f "$arg" ]; then echo "文件不存在: $arg" >&2; exit 2; fi
+    require_allowed_file "$arg"
     case "$arg" in
       *.deb) ;;
       *) echo "仅支持 .deb 文件" >&2; exit 2 ;;

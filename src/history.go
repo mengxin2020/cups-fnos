@@ -98,7 +98,7 @@ func (s *server) handleClearHistory(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removedFiles": removed})
 }
 
-// cleanUploads 清理上传目录：maxAge<=0 删除全部文件（含 converted 子目录），
+// cleanUploads 清理上传目录：maxAge<=0 删除全部文件（含 converted / drivers 子目录内容），
 // 否则仅删除修改时间早于 maxAge 的文件，返回删除数量。
 func (s *server) cleanUploads(maxAge time.Duration) int {
 	entries, err := os.ReadDir(s.cfg.uploadDir)
@@ -110,10 +110,10 @@ func (s *server) cleanUploads(maxAge time.Duration) int {
 	for _, e := range entries {
 		path := filepath.Join(s.cfg.uploadDir, e.Name())
 		if e.IsDir() {
-			// converted 是 convertToPDF 的输出目录，一并清理
-			if e.Name() == "converted" {
-				removed++
-				_ = os.RemoveAll(path)
+			// converted 是 convertToPDF 的输出目录，drivers 存放上传的驱动包，
+			// 其中的文件同样按过期策略清理，避免历史预览被整目录误删
+			if e.Name() == "converted" || e.Name() == "drivers" {
+				removed += s.cleanDirFiles(path, cutoff, maxAge)
 			}
 			continue
 		}
@@ -124,6 +124,30 @@ func (s *server) cleanUploads(maxAge time.Duration) int {
 			}
 		}
 		if os.Remove(path) == nil {
+			removed++
+		}
+	}
+	return removed
+}
+
+// cleanDirFiles 清理目录下的文件（不递归、不删目录本身），规则与 cleanUploads 一致
+func (s *server) cleanDirFiles(dir string, cutoff time.Time, maxAge time.Duration) int {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return 0
+	}
+	removed := 0
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		if maxAge > 0 {
+			info, err := e.Info()
+			if err != nil || info.ModTime().After(cutoff) {
+				continue
+			}
+		}
+		if os.Remove(filepath.Join(dir, e.Name())) == nil {
 			removed++
 		}
 	}

@@ -46,6 +46,14 @@ case "${1:-}" in
       err_exit "启动失败：端口 $PORT 已被占用，请释放端口后重试。"
     fi
     touch "$LOG_FILE" 2>/dev/null || true
+    # 简单日志轮转：超过 10MB 时归档为 .1，避免无限增长
+    if [ -f "$LOG_FILE" ] && command -v stat >/dev/null 2>&1; then
+      logsize=$(stat -c%s "$LOG_FILE" 2>/dev/null || echo 0)
+      if [ "$logsize" -gt 10485760 ]; then
+        mv "$LOG_FILE" "$LOG_FILE.1" 2>/dev/null || true
+        touch "$LOG_FILE" 2>/dev/null || true
+      fi
+    fi
     chown -R "$USERNAME":"$USERNAME" "$VAR" 2>/dev/null || true
     if command -v runuser >/dev/null 2>&1; then
       nohup runuser -u "$USERNAME" -- "$BIN" -mode serve -addr "0.0.0.0:$PORT" -var "$VAR" >> "$LOG_FILE" 2>&1 &

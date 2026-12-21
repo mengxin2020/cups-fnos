@@ -148,15 +148,23 @@ func trimUserAccessibleFolders(uid string) []string {
 	}
 	roots := parseTrimFolders(data)
 	trimFoldersCache.Lock()
+	// 防止 uid 无限增长（伪造/枚举请求）
+	if len(trimFoldersCache.m) > 256 {
+		trimFoldersCache.m = map[string]trimFoldersEntry{}
+	}
 	trimFoldersCache.m[uid] = trimFoldersEntry{roots: roots, expiry: time.Now().Add(15 * time.Second)}
 	trimFoldersCache.Unlock()
 	return roots
 }
 
-// rootsFor 计算本次请求可浏览的根目录：优先实时授权目录，回退环境变量
+// rootsFor 计算本次请求可浏览的根目录。
+// 仅当请求来自 fnOS 网关 Unix socket 时才信任网关注入的 X-Trim-Userid，
+// 直连 TCP 端口的请求可伪造该头，一律回退到环境变量授权目录。
 func (s *server) rootsFor(r *http.Request) []string {
-	if roots := trimUserAccessibleFolders(requestUID(r)); len(roots) > 0 {
-		return roots
+	if _, ok := r.Context().Value(gatewayCtxKey{}).(bool); ok {
+		if roots := trimUserAccessibleFolders(requestUID(r)); len(roots) > 0 {
+			return roots
+		}
 	}
 	return nasRoots()
 }

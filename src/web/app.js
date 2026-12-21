@@ -41,6 +41,7 @@
   const del = (path) => api(path, { method: 'DELETE' });
 
   function goto(page) {
+    if (page !== 'drivers' && driverTimer) { clearInterval(driverTimer); driverTimer = null; }
     $$('.nav-item, .m-nav').forEach((b) => b.classList.toggle('active', b.dataset.page === page));
     $$('.page').forEach((p) => p.classList.toggle('hidden', p.id !== 'page-' + page));
     $('#pageTitle').textContent = titles[page][0];
