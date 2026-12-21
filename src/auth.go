@@ -279,7 +279,11 @@ func (s *server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("当前未启用密码鉴权"))
 		return
 	}
-	if !verifyPassword(hash, req.OldPassword) {
+	// 与登录共用全局互斥：防止持有效会话并发爆破真实密码
+	loginGate <- struct{}{}
+	ok := verifyPassword(hash, req.OldPassword)
+	<-loginGate
+	if !ok {
 		time.Sleep(400 * time.Millisecond)
 		fail(w, http.StatusUnauthorized, fmt.Errorf("原密码错误"))
 		return

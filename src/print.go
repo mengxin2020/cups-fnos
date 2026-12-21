@@ -409,7 +409,7 @@ func pdfEscape(s string) string {
 	return s
 }
 
-var ansiOnly = regexp.MustCompile(`[\x00-\x08\x0B-\x1F]`)
+var ansiOnly = regexp.MustCompile(`[\x00-\x08\x0B-\x1F\x7F]`)
 
 func buildTextPDF(text string, pageW, pageH float64, ext string) []byte {
 	text = strings.ReplaceAll(text, "\r\n", "\n")

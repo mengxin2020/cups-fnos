@@ -201,9 +201,18 @@ func main() {
 }
 
 func (s *server) handleStatus(w http.ResponseWriter, r *http.Request) {
-	state := cupsState()
-	printers, _ := listPrinters()
-	jobs, _ := listJobs("not-completed")
+	// 三个查询相互独立，并行执行；CUPS 响应慢时最坏耗时由串行叠加降为最慢单项
+	var (
+		state    cupsStatus
+		printers []printerInfo
+		jobs     []jobInfo
+		wg       sync.WaitGroup
+	)
+	wg.Add(3)
+	go func() { defer wg.Done(); state = cupsState() }()
+	go func() { defer wg.Done(); printers, _ = listPrinters() }()
+	go func() { defer wg.Done(); jobs, _ = listJobs("not-completed") }()
+	wg.Wait()
 	history := s.snapshotHistory()
 	today := 0
 	now := time.Now().Format("2006-01-02")
