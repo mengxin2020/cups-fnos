@@ -1,0 +1,31 @@
+[
+  {
+    "stepTitle": "升级设置",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "升级会保留原有数据与配置。如需修改访问密码，请在下方填写新密码；留空表示保持原有密码不变。密码也可在安装后于应用「系统与日志」页面的「修改访问密码」中修改。"
+      },
+      {
+        "type": "password",
+        "field": "wizard_admin_password",
+        "label": "新访问密码（可选）",
+        "initValue": "",
+        "rules": [
+          {
+            "min": 6,
+            "message": "密码至少 6 位"
+          }
+        ],
+        "helpText": "至少 6 位。留空表示保持原有密码不变。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_extra_packages",
+        "label": "额外 apt 包（可选）",
+        "initValue": "",
+        "helpText": "如需补充驱动或 LibreOffice，请填写包名，用空格分隔。留空表示不额外安装。"
+      }
+    ]
+  }
+]
