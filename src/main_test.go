@@ -2,10 +2,13 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"image"
 	"image/color"
 	"image/jpeg"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -351,5 +354,34 @@ func TestCleanUploadsDriversFlag(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(s.cfg.uploadDir, "drivers", "zip-1")); !os.IsNotExist(err) {
 		t.Error("empty zip-* subdirectory not removed")
+	}
+}
+
+// 回归测试：经网关（/app/cups-print）未登录访问时，登录页 302 必须保留网关前缀，
+// 否则浏览器会跳到站点根 /login（即 fnOS 系统登录页）；直连端口访问则为 /login
+func TestLoginRedirectURL(t *testing.T) {
+	// 网关路径：原始路径带前缀
+	req := httptest.NewRequest("GET", "/app/cups-print/", nil)
+	ctx := context.WithValue(req.Context(), originalPathKey{}, "/app/cups-print/")
+	got := loginRedirectURL(req.WithContext(ctx))
+	if got != "/app/cups-print/login" {
+		t.Errorf("gateway redirect = %q, want /app/cups-print/login", got)
+	}
+	// 网关子路径同样保留前缀
+	ctx = context.WithValue(req.Context(), originalPathKey{}, "/app/cups-print/settings")
+	if got = loginRedirectURL(req.WithContext(ctx)); got != "/app/cups-print/login" {
+		t.Errorf("gateway subpath redirect = %q, want /app/cups-print/login", got)
+	}
+	// 直连端口：无 context 值或原始路径无前缀
+	req2 := httptest.NewRequest("GET", "/", nil)
+	if got = loginRedirectURL(req2); got != "/login" {
+		t.Errorf("direct redirect = %q, want /login", got)
+	}
+	// 集成验证：带 context 的未登录请求，302 Location 应为带前缀地址
+	a := &authStore{sessions: map[string]time.Time{}, hash: "x"}
+	rr := httptest.NewRecorder()
+	a.requireAuth(http.NotFoundHandler()).ServeHTTP(rr, req.WithContext(ctx))
+	if loc := rr.Header().Get("Location"); loc != "/app/cups-print/login" {
+		t.Errorf("302 Location = %q, want /app/cups-print/login", loc)
 	}
 }

@@ -23,6 +23,13 @@ var webFS embed.FS
 
 const version = "1.0.4"
 
+// gatewayPrefix fnOS 统一网关转发的应用前缀；剥前缀前的原始路径经 context 传给鉴权中间件，
+// 用于生成带前缀的登录页跳转地址（否则会被浏览器解析到站点根 /login，打开 fnOS 登录页）
+const gatewayPrefix = "/app/cups-print"
+
+// originalPathKey 记录剥网关前缀之前的原始请求路径
+type originalPathKey struct{}
+
 type config struct {
 	addr      string
 	dataDir   string
@@ -159,15 +166,17 @@ func main() {
 	})
 	mux.Handle("GET /", static)
 
-	// fnOS 网关会把 /app/cups-print/... 转发到应用，统一去掉前缀；之后统一做密码鉴权
-	const gatewayPrefix = "/app/cups-print"
+	// fnOS 网关会把 /app/cups-print/... 转发到应用，统一去掉前缀；之后统一做密码鉴权。
+	// 鉴权重定向需要原始路径（带前缀），先存入 context 再剥前缀
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		origPath := r.URL.Path
 		if r.URL.Path == gatewayPrefix {
 			r.URL.Path = "/"
 		} else if strings.HasPrefix(r.URL.Path, gatewayPrefix+"/") {
 			r.URL.Path = strings.TrimPrefix(r.URL.Path, gatewayPrefix)
 		}
-		s.auth.requireAuth(mux).ServeHTTP(w, r)
+		ctx := context.WithValue(r.Context(), originalPathKey{}, origPath)
+		s.auth.requireAuth(mux).ServeHTTP(w, r.WithContext(ctx))
 	})
 
 	// 同时提供网关用的 Unix socket，避免 HTTPS 桌面里直连 HTTP 端口被浏览器拦截

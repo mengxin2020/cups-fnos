@@ -133,6 +133,16 @@ func (a *authStore) isPublicPath(p string) bool {
 	return false
 }
 
+// loginRedirectURL 依据剥前缀前的原始请求路径计算登录页地址：
+// 经 fnOS 网关（/app/cups-print）访问时必须保留前缀，否则相对路径
+// "login" 会被浏览器解析到站点根 /login，打开 fnOS 系统登录页
+func loginRedirectURL(r *http.Request) string {
+	if orig, ok := r.Context().Value(originalPathKey{}).(string); ok && strings.HasPrefix(orig, gatewayPrefix) {
+		return gatewayPrefix + "/login"
+	}
+	return "/login"
+}
+
 func (a *authStore) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()
@@ -146,7 +156,7 @@ func (a *authStore) requireAuth(next http.Handler) http.Handler {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "未登录或会话已过期"})
 			return
 		}
-		http.Redirect(w, r, "login", http.StatusFound)
+		http.Redirect(w, r, loginRedirectURL(r), http.StatusFound)
 	})
 }
 
