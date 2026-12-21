@@ -32,6 +32,7 @@
   }
   async function api(path, opts) {
     const res = await fetch(appURL(path), opts);
+    if (res.status === 401) { location.href = appURL('login'); throw new Error('未登录'); }
     let data;
     try { data = await res.json(); } catch { data = { ok: false, error: '响应格式错误' }; }
     if (!res.ok || data.ok === false) throw new Error(data.error || ('请求失败 ' + res.status));
@@ -406,6 +407,25 @@
     } catch (e) { toast(e.message); }
   });
   $('#refreshLogs').addEventListener('click', loadLogs);
+
+  // 密码鉴权：退出登录按钮
+  $('#logoutBtn').addEventListener('click', async () => {
+    try { await post('/api/logout'); } catch {}
+    location.href = appURL('login');
+  });
+  $('#changePwBtn').addEventListener('click', async () => {
+    const oldP = $('#pwOld').value, n1 = $('#pwNew').value, n2 = $('#pwNew2').value;
+    if (!oldP || !n1) return toast('请填写原密码与新密码', true);
+    if (n1 !== n2) return toast('两次输入的新密码不一致', true);
+    if (n1.length < 6) return toast('新密码至少 6 位', true);
+    const btn = $('#changePwBtn'); btn.disabled = true; btn.textContent = '提交中…';
+    try {
+      await post('/api/password', { oldPassword: oldP, newPassword: n1 });
+      toast('密码已修改');
+      $('#pwOld').value = $('#pwNew').value = $('#pwNew2').value = '';
+    } catch (e) { toast(e.message, true); }
+    btn.disabled = false; btn.textContent = '修改密码';
+  });
 
   goto('dashboard');
 })();

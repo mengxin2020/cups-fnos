@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 部署方式 | Docker 容器 / 二进制 | fnOS 原生 FPK，无 Docker |
 | 前端 | Vue 3 + Vite + Nuxt UI | 原生 HTML / CSS / JS，随 Go 二进制内嵌 |
-| 用户系统 | admin/user、会话、CSRF、OIDC、Passkey | 全部移除，无账号、无登录 |
+| 用户系统 | admin/user、会话、CSRF、OIDC、Passkey | 单一访问密码（安装时设置，PBKDF2-SHA256 存储） |
 | API 密钥 | 支持 Bearer / X-API-Key | 全部移除 |
 | 驱动 | 大量预装 + Web 驱动管理 + 厂商驱动 | 仅 apt 基础组件：cups、cups-client、cups-filters |
 | CUPS | 容器内源码编译 | 安装时 apt 安装到系统 |
@@ -84,10 +84,11 @@ python tools/make_icons.py
 预构建安装包可直接从 [Releases 页面](https://github.com/mengxin2020/cups-fnos/releases) 下载 `cups-print-x86.fpk` / `cups-print-arm.fpk`。
 
 1. 在飞牛 NAS 的应用中心选择"手动安装"，上传对应架构的 `.fpk`。
-2. 安装向导可填写额外 apt 包（留空表示不装任何多余驱动）。
-3. 安装期间浏览器打开 `http://<NAS IP>:1181` 可看到 apt 实时进度。
-4. CUPS 安装完成并确认 `lpstat -r` 可用后，打印中心才会继续安装完成。
-5. 安装结束后从应用中心打开应用（默认端口 1180）。
+2. 安装向导**必须设置访问密码**（留空会导致安装失败）；所有页面与接口需登录后使用，会话 7 天有效，密码可在应用「系统与日志」页面修改。
+3. 安装向导可填写额外 apt 包（留空表示不装任何多余驱动）。
+4. 安装期间浏览器打开 `http://<NAS IP>:1181` 可看到 apt 实时进度。
+5. CUPS 安装完成并确认 `lpstat -r` 可用后，打印中心才会继续安装完成。
+6. 安装结束后从应用中心打开应用（默认端口 1180），输入访问密码登录。
 
 也可以通过命令行：
 
@@ -105,7 +106,9 @@ appcenter-cli start cups-print
 
 ## 说明与限制
 
-- 无账号系统意味着局域网内任何能访问 1180 端口的人都可以打印/管理队列，请自行做好网络隔离。**注意：驱动上传安装涉及以 root 执行 DEB 包内脚本，请勿将 1180 端口暴露到公网或不可信网络。**
+- 安装时必须设置访问密码（PBKDF2-SHA256 加盐哈希存储，明文仅短暂存在于数据目录并即刻删除）；登录会话为 HttpOnly Cookie，7 天有效，修改密码会使其他会话失效。安装期的 1181 进度页为临时页（仅显示 apt 进度），安装完成后自动关闭。
+- 升级安装时向导密码留空表示保持原密码不变；卸载应用并清理数据目录后密码随之删除。
+- 尽管有密码鉴权，驱动上传安装仍涉及以 root 执行 DEB 包内脚本，请勿将 1180 端口暴露到公网或不可信网络，并使用强密码。
 - 安装阶段需要 NAS 能访问 Debian/Ubuntu apt 软件源；离线环境请提前配置本地源或自行预装依赖。
 - 应用进程以专用用户 `cupsprint` 运行，`lp`/`lpadmin` 权限通过 `config/privilege` 的 `join-groups` 和安装脚本授权。
 - 文本转 PDF 使用内置 Latin 字体，中文文本建议转换为 PDF 或 Office 后再打印。

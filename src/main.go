@@ -32,6 +32,7 @@ type config struct {
 
 type server struct {
 	cfg     config
+	auth    *authStore
 	mu      sync.Mutex
 	history []printRecord
 }
@@ -104,7 +105,7 @@ func main() {
 	// 写入真实服务进程 PID，供 cmd/main 的 status/stop 精确管理
 	_ = os.WriteFile(filepath.Join(dataDir, "app.pid"), []byte(strconv.Itoa(os.Getpid())+"\n"), 0o644)
 
-	s := &server{cfg: cfg}
+	s := &server{cfg: cfg, auth: loadAuthStore(cfg.dataDir)}
 	s.loadHistory()
 
 	// 定期清理上传目录中超过 7 天的源文件与转换产物，避免磁盘无限增长
@@ -142,6 +143,11 @@ func main() {
 	mux.HandleFunc("GET /api/drivers/task", s.handleDriverTask)
 	mux.HandleFunc("GET /api/logs", s.handleLogs)
 	mux.HandleFunc("GET /api/file/{id}", s.handleFile)
+	mux.HandleFunc("GET /api/auth", s.handleAuthStatus)
+	mux.HandleFunc("POST /api/login", s.handleLogin)
+	mux.HandleFunc("POST /api/logout", s.handleLogout)
+	mux.HandleFunc("POST /api/password", s.handleChangePassword)
+	mux.HandleFunc("GET /login", s.handleLoginPage)
 
 	webRoot, err := fs.Sub(webFS, "web")
 	if err != nil {
@@ -153,7 +159,7 @@ func main() {
 	})
 	mux.Handle("GET /", static)
 
-	// fnOS 网关会把 /app/cups-print/... 转发到应用，统一去掉前缀
+	// fnOS 网关会把 /app/cups-print/... 转发到应用，统一去掉前缀；之后统一做密码鉴权
 	const gatewayPrefix = "/app/cups-print"
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == gatewayPrefix {
@@ -161,7 +167,7 @@ func main() {
 		} else if strings.HasPrefix(r.URL.Path, gatewayPrefix+"/") {
 			r.URL.Path = strings.TrimPrefix(r.URL.Path, gatewayPrefix)
 		}
-		mux.ServeHTTP(w, r)
+		s.auth.requireAuth(mux).ServeHTTP(w, r)
 	})
 
 	// 同时提供网关用的 Unix socket，避免 HTTPS 桌面里直连 HTTP 端口被浏览器拦截

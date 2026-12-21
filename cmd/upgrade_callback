@@ -8,6 +8,12 @@ PORT="${TRIM_SERVICE_PORT:-1180}"
 
 mkdir -p "$VAR/logs" "$VAR/uploads" "$ETC" 2>/dev/null || true
 chown -R "$USERNAME":"$USERNAME" "$VAR" "$ETC" 2>/dev/null || true
+# 升级向导填写了新访问密码则更新；留空保持原有密码不变
+ADMIN_PW="${wizard_admin_password:-}"
+if [ -n "$ADMIN_PW" ]; then
+  printf '%s\n' "$ADMIN_PW" > "$VAR/admin.password"
+  chmod 600 "$VAR/admin.password" 2>/dev/null || true
+fi
 if [ ! -f "$ETC/app.conf" ]; then
   cat > "$ETC/app.conf" <<EOF
 VERSION=${TRIM_APPVER:-1.0.0}

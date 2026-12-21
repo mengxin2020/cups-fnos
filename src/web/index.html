@@ -177,8 +177,18 @@
     <section id="page-settings" class="page hidden">
       <div class="grid-2">
         <div class="card">
-          <div class="card-head"><h3>应用信息</h3></div>
-          <dl class="info"><dt>应用</dt><dd>CUPS 打印中心</dd><dt>版本</dt><dd>1.0.4</dd><dt>运行端口</dt><dd id="infoPort">-</dd><dt>数据来源</dt><dd id="infoData">-</dd><dt>认证</dt><dd>无账号系统（局域网内可直接访问）</dd></dl>
+          <div class="card-head"><h3>应用信息</h3><button class="btn ghost small" id="logoutBtn">退出登录</button></div>
+          <dl class="info"><dt>应用</dt><dd>CUPS 打印中心</dd><dt>版本</dt><dd>1.0.4</dd><dt>运行端口</dt><dd id="infoPort">-</dd><dt>数据来源</dt><dd id="infoData">-</dd><dt>认证</dt><dd>访问密码（安装时设置）</dd></dl>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>修改访问密码</h3></div>
+          <div class="form-grid">
+            <label class="field full"><span>原密码</span><input id="pwOld" type="password" autocomplete="current-password"></label>
+            <label class="field"><span>新密码（至少 6 位）</span><input id="pwNew" type="password" autocomplete="new-password"></label>
+            <label class="field"><span>确认新密码</span><input id="pwNew2" type="password" autocomplete="new-password"></label>
+          </div>
+          <button class="btn primary" id="changePwBtn">修改密码</button>
+          <div class="hint" id="pwMsg">修改后其他已登录会话将自动失效。</div>
         </div>
         <div class="card">
           <div class="card-head"><h3>安装进度记录</h3></div>

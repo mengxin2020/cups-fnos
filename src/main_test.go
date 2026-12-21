@@ -239,3 +239,64 @@ func TestProgressReadAndFallback(t *testing.T) {
 		t.Fatalf("progress read failed: %+v", got)
 	}
 }
+
+func TestPasswordHashRoundTrip(t *testing.T) {
+	h := hashPassword("secret123")
+	if h == "" {
+		t.Fatal("hash is empty")
+	}
+	if !verifyPassword(h, "secret123") {
+		t.Error("correct password rejected")
+	}
+	if verifyPassword(h, "wrong") || verifyPassword(h, "") {
+		t.Error("wrong password accepted")
+	}
+	if verifyPassword("garbage", "secret123") {
+		t.Error("malformed hash accepted")
+	}
+}
+
+func TestAuthPublicPaths(t *testing.T) {
+	a := &authStore{hash: "x", sessions: map[string]time.Time{}}
+	for _, p := range []string{"/login", "/api/login", "/api/auth"} {
+		if !a.isPublicPath(p) {
+			t.Errorf("%s should be public", p)
+		}
+	}
+	for _, p := range []string{"/", "/api/print", "/api/history", "/app.css", "/index.html"} {
+		if a.isPublicPath(p) {
+			t.Errorf("%s should be protected", p)
+		}
+	}
+}
+
+// 回归测试：安装向导写入 admin.password 明文中转后，首次启动应哈希保存并删除明文
+func TestLoadAuthStoreFromStaging(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "admin.password"), []byte("hunter2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := loadAuthStore(dir)
+	if a.hash == "" {
+		t.Fatal("hash not set from staging file")
+	}
+	if !verifyPassword(a.hash, "hunter2") {
+		t.Error("password does not verify")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "admin.password")); !os.IsNotExist(err) {
+		t.Error("staging plaintext file not removed")
+	}
+	if _, err := os.Stat(filepath.Join(dir, "auth.json")); err != nil {
+		t.Error("auth.json not persisted")
+	}
+	// 重启场景：无 staging 文件，读 auth.json
+	b := loadAuthStore(dir)
+	if b.hash != a.hash {
+		t.Error("hash not reloaded from auth.json")
+	}
+	// 无任何配置：不启用鉴权
+	c := loadAuthStore(t.TempDir())
+	if c.hash != "" {
+		t.Error("auth should be disabled without config")
+	}
+}

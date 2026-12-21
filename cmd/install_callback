@@ -192,7 +192,17 @@ if [ -x "$APP/bin/driver-helper" ]; then
   fi
 fi
 
-# 6) 写入应用配置并标记安装完成
+# 6) 写入访问密码（必填，应用首次启动时自动哈希保存并删除明文）
+ADMIN_PW="${wizard_admin_password:-}"
+if [ -z "$ADMIN_PW" ]; then
+  stop_progress_server
+  error_exit "未设置访问密码。请在安装向导的「访问密码」中填写密码后重新安装（该密码用于登录打印中心）。"
+fi
+printf '%s\n' "$ADMIN_PW" > "$VAR/admin.password"
+chmod 600 "$VAR/admin.password" 2>/dev/null || true
+echo "已设置访问密码（应用首次启动时将加密保存）" >> "$INST_LOG"
+
+# 7) 写入应用配置并标记安装完成
 cat > "$ETC/app.conf" <<EOF
 VERSION=${TRIM_APPVER:-1.0.4}
 PORT=$PORT

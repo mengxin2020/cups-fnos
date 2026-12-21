@@ -4,11 +4,18 @@
     "items": [
       {
         "type": "tips",
-        "helpText": "本应用为飞牛 fnOS 原生应用，不使用 Docker。安装过程中会通过 apt 自动安装 CUPS、cups-client、cups-filters。安装期间可访问 http://<NAS IP>:1181 实时查看 apt 进度。"
+        "helpText": "本应用为飞牛 fnOS 原生应用，不使用 Docker。安装时会要求设置访问密码，安装后登录方可使用。安装过程中会通过 apt 自动安装 CUPS、cups-client、cups-filters。安装期间可访问 http://<NAS IP>:1181 实时查看 apt 进度。"
       },
       {
         "type": "tips",
         "helpText": "只有 CUPS 安装完成并确认服务可用后，才会继续完成打印中心安装。卸载应用时会一并卸载 CUPS 组件（可在卸载向导中关闭）。安装需要 NAS 可访问 apt 软件源。"
+      },
+      {
+        "type": "text",
+        "field": "wizard_admin_password",
+        "label": "访问密码（必填）",
+        "initValue": "",
+        "helpText": "必须设置访问密码，留空将导致安装失败。安装后局域网内访问打印中心需先登录（会话 7 天有效），密码可在应用「系统与日志」页面的「修改访问密码」中修改。升级安装时留空表示保持原有密码不变。"
       },
       {
         "type": "text",
