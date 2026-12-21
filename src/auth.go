@@ -21,11 +21,16 @@ import (
 const (
 	sessionCookie  = "cupsprint_session"
 	sessionMaxAge  = 7 * 24 * time.Hour
+	sessionLimit   = 1024          // 会话数量上限，防止内存无限增长
 	pbkdf2Iter     = 120000
 	pbkdf2KeyLen   = 32
 	passwordStaging = "admin.password" // 安装脚本写入的明文中转文件，首次启动哈希后删除
 	authFile        = "auth.json"      // 哈希后的密码存储
 )
+
+// loginGate 全局登录互斥：同一时刻只允许一个密码验证在执行，
+// 使失败延迟真正生效，防止并发请求绕过 600ms 防爆破延迟
+var loginGate = make(chan struct{}, 1)
 
 // authStore 保存密码哈希与登录会话。hash 为空表示未启用鉴权（保持旧行为）。
 type authStore struct {
@@ -75,16 +80,21 @@ func loadAuthStore(dataDir string) *authStore {
 	a := &authStore{sessions: map[string]time.Time{}}
 	staging := filepath.Join(dataDir, passwordStaging)
 	if data, err := os.ReadFile(staging); err == nil {
-		_ = os.Remove(staging) // 无论内容是否有效都清掉明文中转文件
 		pw := strings.TrimSpace(string(data))
 		if pw != "" {
 			if h := hashPassword(pw); h != "" {
-				a.hash = h
-				if err := a.persist(dataDir); err != nil {
-					log.Printf("保存密码哈希失败（本次会话仍会生效）：%v", err)
+				// 先持久化哈希，成功后才删除明文中转文件；
+				// 写盘失败时保留 staging，重启后可重试，避免鉴权静默失效
+				if err := a.persistWith(dataDir, h); err != nil {
+					log.Printf("保存密码哈希失败（保留明文中转文件，重启后重试）：%v", err)
+				} else {
+					_ = os.Remove(staging)
+					log.Printf("已启用访问密码鉴权（来自安装/配置向导）")
 				}
-				log.Printf("已启用访问密码鉴权（来自安装/配置向导）")
+				a.hash = h
 			}
+		} else {
+			_ = os.Remove(staging) // 空内容直接清掉
 		}
 		return a
 	}
@@ -101,7 +111,12 @@ func loadAuthStore(dataDir string) *authStore {
 }
 
 func (a *authStore) persist(dataDir string) error {
-	data, _ := json.Marshal(map[string]string{"hash": a.hash, "updatedAt": time.Now().Format(time.RFC3339)})
+	return a.persistWith(dataDir, a.hash)
+}
+
+// persistWith 将指定哈希原子写入 auth.json；调用方负责在成功后再更新内存
+func (a *authStore) persistWith(dataDir, hash string) error {
+	data, _ := json.Marshal(map[string]string{"hash": hash, "updatedAt": time.Now().Format(time.RFC3339)})
 	tmp := filepath.Join(dataDir, authFile+".tmp")
 	if err := os.WriteFile(tmp, data, 0o600); err != nil {
 		return err
@@ -167,6 +182,18 @@ func (a *authStore) newSession() string {
 			delete(a.sessions, k)
 		}
 	}
+	// 会话数量超限时删除最早过期的会话，防止内存无限增长
+	if len(a.sessions) >= sessionLimit {
+		oldestK, oldestV := "", time.Time{}
+		for k, v := range a.sessions {
+			if oldestV.IsZero() || v.Before(oldestV) {
+				oldestK, oldestV = k, v
+			}
+		}
+		if oldestK != "" {
+			delete(a.sessions, oldestK)
+		}
+	}
 	a.sessions[s] = now.Add(sessionMaxAge)
 	a.mu.Unlock()
 	return s
@@ -201,8 +228,12 @@ func (s *server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, fmt.Errorf("请求格式错误"))
 		return
 	}
-	if !verifyPassword(hash, req.Password) {
-		// 简单防爆破：失败固定延迟
+	// 全局互斥验证：确保失败延迟无法被并发绕过
+	loginGate <- struct{}{}
+	ok := verifyPassword(hash, req.Password)
+	<-loginGate
+	if !ok {
+		// 简单防爆破：失败固定延迟（配合 loginGate 串行化后真正生效）
 		time.Sleep(600 * time.Millisecond)
 		fail(w, http.StatusUnauthorized, fmt.Errorf("密码错误"))
 		return
@@ -267,6 +298,11 @@ func (s *server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(sessionCookie); err == nil {
 		curToken = c.Value
 	}
+	// 先落盘成功再更新内存，避免"写盘失败但内存已换新密码"的不一致状态
+	if err := s.auth.persistWith(s.cfg.dataDir, newHash); err != nil {
+		fail(w, http.StatusInternalServerError, fmt.Errorf("保存新密码失败：%v", err))
+		return
+	}
 	s.auth.mu.Lock()
 	s.auth.hash = newHash
 	// 其他会话全部失效，当前会话保持登录
@@ -276,10 +312,6 @@ func (s *server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.auth.mu.Unlock()
-	if err := s.auth.persist(s.cfg.dataDir); err != nil {
-		fail(w, http.StatusInternalServerError, fmt.Errorf("保存新密码失败：%v", err))
-		return
-	}
 	log.Printf("访问密码已修改")
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

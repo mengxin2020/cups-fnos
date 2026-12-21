@@ -93,14 +93,16 @@ func (s *server) handleClearHistory(w http.ResponseWriter, r *http.Request) {
 	s.history = []printRecord{}
 	s.saveHistoryLocked()
 	s.mu.Unlock()
-	removed := s.cleanUploads(0)
+	removed := s.cleanUploads(0, false)
 	log.Printf("已清空打印记录，清理上传文件 %d 个", removed)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "removedFiles": removed})
 }
 
-// cleanUploads 清理上传目录：maxAge<=0 删除全部文件（含 converted / drivers 子目录内容），
+// cleanUploads 清理上传目录：maxAge<=0 删除全部文件，
 // 否则仅删除修改时间早于 maxAge 的文件，返回删除数量。
-func (s *server) cleanUploads(maxAge time.Duration) int {
+// includeDrivers=false 时跳过 drivers 子目录（驱动包不属于打印数据，
+// 且清空历史时不应删除可能正在安装中的驱动文件）；定时清理传 true。
+func (s *server) cleanUploads(maxAge time.Duration, includeDrivers bool) int {
 	entries, err := os.ReadDir(s.cfg.uploadDir)
 	if err != nil {
 		return 0
@@ -111,8 +113,8 @@ func (s *server) cleanUploads(maxAge time.Duration) int {
 		path := filepath.Join(s.cfg.uploadDir, e.Name())
 		if e.IsDir() {
 			// converted 是 convertToPDF 的输出目录，drivers 存放上传的驱动包，
-			// 其中的文件同样按过期策略清理，避免历史预览被整目录误删
-			if e.Name() == "converted" || e.Name() == "drivers" {
+			// 其中的文件（含 zip-* 临时解压子目录）同样按过期策略清理
+			if e.Name() == "converted" || (includeDrivers && e.Name() == "drivers") {
 				removed += s.cleanDirFiles(path, cutoff, maxAge)
 			}
 			continue
@@ -130,7 +132,7 @@ func (s *server) cleanUploads(maxAge time.Duration) int {
 	return removed
 }
 
-// cleanDirFiles 清理目录下的文件（不递归、不删目录本身），规则与 cleanUploads 一致
+// cleanDirFiles 递归清理目录下的过期文件并删除清空的子目录（不删目录本身），规则与 cleanUploads 一致
 func (s *server) cleanDirFiles(dir string, cutoff time.Time, maxAge time.Duration) int {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -138,7 +140,15 @@ func (s *server) cleanDirFiles(dir string, cutoff time.Time, maxAge time.Duratio
 	}
 	removed := 0
 	for _, e := range entries {
+		path := filepath.Join(dir, e.Name())
 		if e.IsDir() {
+			// 递归处理子目录（如驱动 zip 解压的临时目录），清理后若为空则一并删除
+			removed += s.cleanDirFiles(path, cutoff, maxAge)
+			if sub, err := os.ReadDir(path); err == nil && len(sub) == 0 {
+				if os.Remove(path) == nil {
+					removed++
+				}
+			}
 			continue
 		}
 		if maxAge > 0 {
@@ -147,7 +157,7 @@ func (s *server) cleanDirFiles(dir string, cutoff time.Time, maxAge time.Duratio
 				continue
 			}
 		}
-		if os.Remove(filepath.Join(dir, e.Name())) == nil {
+		if os.Remove(path) == nil {
 			removed++
 		}
 	}

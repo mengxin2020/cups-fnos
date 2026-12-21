@@ -300,3 +300,56 @@ func TestLoadAuthStoreFromStaging(t *testing.T) {
 		t.Error("auth should be disabled without config")
 	}
 }
+
+// 回归测试：会话数量达到上限后仍可创建新会话（最旧会话被淘汰）
+func TestSessionLimit(t *testing.T) {
+	a := &authStore{sessions: map[string]time.Time{}}
+	for i := 0; i < sessionLimit+10; i++ {
+		if a.newSession() == "" {
+			t.Fatal("newSession returned empty token")
+		}
+	}
+	a.mu.Lock()
+	n := len(a.sessions)
+	a.mu.Unlock()
+	if n > sessionLimit {
+		t.Errorf("sessions overflow: %d > %d", n, sessionLimit)
+	}
+}
+
+// 回归测试：清空历史（cleanUploads(0,false)）不得删除驱动包；定时清理（true）应删除
+func TestCleanUploadsDriversFlag(t *testing.T) {
+	s := &server{cfg: config{uploadDir: filepath.Join(t.TempDir(), "uploads")}}
+	if err := os.MkdirAll(filepath.Join(s.cfg.uploadDir, "drivers"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	drv := filepath.Join(s.cfg.uploadDir, "drivers", "hp.deb")
+	if err := os.WriteFile(drv, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.cleanUploads(0, false); n != 0 {
+		t.Errorf("clear-history removed %d files, want 0 (drivers kept)", n)
+	}
+	if _, err := os.Stat(drv); err != nil {
+		t.Error("driver package was removed by clear-history")
+	}
+	if n := s.cleanUploads(0, true); n < 1 {
+		t.Error("timed cleanup should remove driver files")
+	}
+	if _, err := os.Stat(drv); !os.IsNotExist(err) {
+		t.Error("driver package not removed by timed cleanup")
+	}
+	// 递归清理：zip-* 临时子目录应被清空并删除
+	if err := os.MkdirAll(filepath.Join(s.cfg.uploadDir, "drivers", "zip-1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.cfg.uploadDir, "drivers", "zip-1", "a.deb"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if n := s.cleanUploads(0, true); n < 2 {
+		t.Errorf("recursive cleanup removed %d, want >=2 (file + empty dir)", n)
+	}
+	if _, err := os.Stat(filepath.Join(s.cfg.uploadDir, "drivers", "zip-1")); !os.IsNotExist(err) {
+		t.Error("empty zip-* subdirectory not removed")
+	}
+}

@@ -20,9 +20,11 @@ else
 fi
 
 if [ "$KEEP" != "true" ] && [ "$KEEP" != "1" ]; then
-  rm -rf "$VAR/uploads" "$VAR/logs" "$VAR/print-history.json" "$VAR/install-progress.json" 2>/dev/null || true
+  # 连同密码/会话相关文件一并清理，避免重装后旧密码哈希残留
+  rm -rf "$VAR/uploads" "$VAR/logs" "$VAR/print-history.json" "$VAR/install-progress.json" \
+    "$VAR/auth.json" "$VAR/admin.password" "$VAR/app.pid" 2>/dev/null || true
   mkdir -p "$VAR/logs" 2>/dev/null || true
-  echo "已清理打印记录与上传文件。" >> "$LOG"
+  echo "已清理打印记录、上传文件与访问密码配置。" >> "$LOG"
 else
   echo "按用户选择保留应用数据。" >> "$LOG"
 fi

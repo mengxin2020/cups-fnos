@@ -11,7 +11,7 @@
         "helpText": "只有 CUPS 安装完成并确认服务可用后，才会继续完成打印中心安装。卸载应用时会一并卸载 CUPS 组件（可在卸载向导中关闭）。安装需要 NAS 可访问 apt 软件源。"
       },
       {
-        "type": "text",
+        "type": "password",
         "field": "wizard_admin_password",
         "label": "访问密码（必填）",
         "initValue": "",

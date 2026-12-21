@@ -427,7 +427,8 @@ func buildTextPDF(text string, pageW, pageH float64, ext string) []byte {
 	}
 	var content strings.Builder
 	content.WriteString("BT\n/F1 13 Tf\n50 " + fmt.Sprintf("%.0f", pageH-50) + " Td\n16 TL\n")
-	content.WriteString("(CUPS 打印中心 - 文本文件) Tj\nT*\nT*\n")
+	// 页眉同样仅支持 Latin-1，保持英文；正文已按 ASCII 过滤
+	content.WriteString("(CUPS Print Center - Text File) Tj\nT*\nT*\n")
 	content.WriteString("/F1 11 Tf\n")
 	for _, line := range lines {
 		// 内置 Type1 字体仅支持 Latin-1；非 ASCII 字符以 ? 代替，中文请用 PDF/Office。

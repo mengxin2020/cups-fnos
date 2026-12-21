@@ -408,7 +408,14 @@
   });
   $('#refreshLogs').addEventListener('click', loadLogs);
 
-  // 密码鉴权：退出登录按钮
+  // 密码鉴权：未启用时隐藏退出按钮与修改密码卡片
+  api('/api/auth').then((d) => {
+    if (!d.required) {
+      $('#logoutBtn').classList.add('hidden');
+      $('#changePwCard').classList.add('hidden');
+      $('#infoAuth').textContent = '未启用（安装时未设置密码）';
+    }
+  }).catch(() => {});
   $('#logoutBtn').addEventListener('click', async () => {
     try { await post('/api/logout'); } catch {}
     location.href = appURL('login');

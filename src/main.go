@@ -110,11 +110,11 @@ func main() {
 
 	// 定期清理上传目录中超过 7 天的源文件与转换产物，避免磁盘无限增长
 	go func() {
-		s.cleanUploads(7 * 24 * time.Hour)
+		s.cleanUploads(7*24*time.Hour, true)
 		ticker := time.NewTicker(24 * time.Hour)
 		defer ticker.Stop()
 		for range ticker.C {
-			s.cleanUploads(7 * 24 * time.Hour)
+			s.cleanUploads(7*24*time.Hour, true)
 		}
 	}()
 
